@@ -9,4 +9,7 @@ test('package-name import exposes the shared API', async () => {
   assert.equal(typeof shared.safeParseStyleProfile, 'function');
   assert.equal(typeof shared.generatePrompts, 'function');
   assert.equal(typeof shared.StyleProfileSchema.safeParse, 'function');
+  assert.equal(typeof shared.StylePromptsSchema.safeParse, 'function');
+  assert.equal(typeof shared.AnalysisResponseSchema.safeParse, 'function');
+  assert.deepEqual(shared.PROMPT_KEYS, ['styleRecreation', 'imageEditing', 'universal']);
 });

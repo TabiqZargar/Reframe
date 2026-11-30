@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   UNKNOWN,
   parseStyleProfile,
@@ -5,11 +6,15 @@ import {
   type StyleProfile,
 } from './style-profile.js';
 
-export interface StylePrompts {
-  styleRecreation: string;
-  imageEditing: string;
-  universal: string;
-}
+export const PROMPT_KEYS = ['styleRecreation', 'imageEditing', 'universal'] as const;
+
+export const StylePromptsSchema = z.object({
+  styleRecreation: z.string(),
+  imageEditing: z.string(),
+  universal: z.string(),
+});
+
+export type StylePrompts = z.infer<typeof StylePromptsSchema>;
 
 type SpecificationMode = 'recreation' | 'transfer';
 
