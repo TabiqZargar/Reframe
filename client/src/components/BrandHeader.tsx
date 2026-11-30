@@ -13,7 +13,7 @@ export function BrandHeader() {
         </div>
         <div className="flex items-center gap-2 text-xs text-muted">
           <span className="size-1.5 rounded-full bg-accent" />
-          <span>Local MVP</span>
+          <span>API-connected workspace</span>
         </div>
       </div>
     </header>

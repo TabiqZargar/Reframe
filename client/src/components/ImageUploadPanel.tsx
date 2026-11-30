@@ -96,7 +96,7 @@ export function ImageUploadPanel({
             +
           </span>
           <span className="text-sm font-medium text-ink">Choose {slot} image</span>
-          <span className="text-xs text-muted">JPG, PNG or WEBP · up to 10 MB</span>
+          <span className="text-xs text-muted">JPG, PNG or WEBP · up to 2 MB</span>
         </button>
       )}
 
