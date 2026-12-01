@@ -1,19 +1,17 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { BrandHeader } from './components/BrandHeader';
 import { ImageUploadPanel } from './components/ImageUploadPanel';
-import { ResultsPlaceholder } from './components/ResultsPlaceholder';
+import { ResultsWorkspace } from './components/ResultsWorkspace';
 import {
   AnalyzeStyleApiError,
   analyzeStyleImage,
   isAbortError,
-  type PromptKey,
 } from './lib/api';
 import {
   analysisReducer,
   canStartAnalysis,
   initialAnalysisState,
 } from './lib/analysis-state';
-import { copyWithFeedback, writeToBrowserClipboard } from './lib/clipboard';
 import { evaluateImageChange } from './lib/image-change';
 import { readImageAsDataUrl, validateImageFile } from './lib/images';
 import type { ImageSlot, SelectedImage } from './types';
@@ -150,11 +148,6 @@ export default function App() {
     }
   };
 
-  const handleCopy = async (key: PromptKey, text: string) => {
-    const copied = await copyWithFeedback(text, writeToBrowserClipboard);
-    dispatch({ type: copied ? 'copy-success' : 'copy-error', key });
-  };
-
   const actionStatus = !assets.reference
     ? 'Choose a reference image to begin.'
     : analysis.status === 'analyzing'
@@ -205,9 +198,7 @@ export default function App() {
         </div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-surface-raised px-5 py-4">
-          <p className="min-w-0 text-sm text-muted" aria-live="polite">
-            {actionStatus}
-          </p>
+          <p className="min-w-0 text-sm text-muted">{actionStatus}</p>
           <button
             type="button"
             onClick={handleAnalyze}
@@ -224,11 +215,7 @@ export default function App() {
         </div>
 
         <div className="mt-5">
-          <ResultsPlaceholder
-            state={analysis}
-            hasReference={Boolean(assets.reference)}
-            onCopy={handleCopy}
-          />
+          <ResultsWorkspace state={analysis} hasReference={Boolean(assets.reference)} />
         </div>
       </main>
     </div>
