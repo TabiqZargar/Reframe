@@ -195,6 +195,7 @@ test('sends a prompt contract that keeps unknown out of observation enums', asyn
     contents: { parts: { text?: string }[] }[];
   };
   const prompt = body.contents[0]?.parts[0]?.text ?? '';
+  assert.match(prompt, /"#RRGGBB\|role"/);
   assert.match(prompt, /Observation kind must always be exactly "objective"/);
   assert.match(prompt, /never use "unknown" for kind/);
   assert.match(prompt, /Observation confidence must always be exactly "high"/);
@@ -334,6 +335,58 @@ test('rejects invalid HEX colors after mapping', async () => {
     status: 502,
     error: 'gemini_schema_invalid',
   });
+});
+
+test('normalizes bare six-digit HEX colors while preserving valid and unknown values', async () => {
+  const colorEntries: [string, string][] = [
+    ['1B1F24', 'deep charcoal base'],
+    ['#E8E2D6', 'warm neutral highlight'],
+    ['8fa9a3', 'muted teal accent'],
+    ['unknown', 'unavailable'],
+    ['aabbcc', 'fourth color role'],
+  ];
+  const invalid = structuredClone(toDto(sampleProfile));
+  invalid.colors = colorEntries.map(([hex, role]) => `${hex}|${role}`);
+  nextResponse = textResponse(JSON.stringify(invalid));
+
+  const result = await analyzeStyle({ image: imageDataUrl });
+
+  assert.equal(result.ok, true);
+  if (!result.ok) {
+    return;
+  }
+  assert.deepEqual(result.profile.palette.dominantColors, [
+    { hex: '#1B1F24', role: 'deep charcoal base' },
+    { hex: '#E8E2D6', role: 'warm neutral highlight' },
+    { hex: '#8fa9a3', role: 'muted teal accent' },
+    { hex: 'unknown', role: 'unavailable' },
+    { hex: '#aabbcc', role: 'fourth color role' },
+  ]);
+  assert.deepEqual(validationDiagnostics(), []);
+});
+
+test('keeps rejecting compact color tokens that are not six-digit HEX values', async () => {
+  for (const hex of ['12345', '1234567', 'GGHHII']) {
+    const invalid = structuredClone(toDto(sampleProfile));
+    invalid.colors[0] = `${hex}|deep charcoal base`;
+    nextResponse = textResponse(JSON.stringify(invalid));
+
+    const result = await analyzeStyle({ image: imageDataUrl });
+
+    assert.deepEqual(result, {
+      ok: false,
+      status: 502,
+      error: 'gemini_schema_invalid',
+    });
+    const diagnostic = validationDiagnostics().at(-1);
+    assert.equal(diagnostic?.stage, 'canonical');
+    assert.ok(
+      diagnostic?.issues.some(
+        (issue) =>
+          issue.path === 'palette.dominantColors.0.hex' && issue.code === 'invalid_format',
+      ),
+    );
+  }
 });
 
 test('rejects more than five dominant colors after mapping', async () => {

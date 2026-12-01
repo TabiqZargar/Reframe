@@ -75,7 +75,7 @@ const ANALYSIS_PROMPT = [
   'Analyze the reference image and return one strict JSON object matching the supplied response schema.',
   '',
   'Return these exact array fields:',
-  '- colors: strings formatted "HEX|role", at most five entries.',
+  '- colors: strings formatted "#RRGGBB|role", at most five entries.',
   '- grading: exactly five strings in this order: shadows, midtones, highlights, contrast, blackLevels.',
   '- light: exactly four strings in this order: type, direction, softness, intensity.',
   '- texture: exactly three strings in this order: grain, sharpness, softness.',
@@ -243,6 +243,12 @@ function splitCompactEntry(entry: string, fieldCount: number): string[] | null {
   return trimmed.every((part) => part.length > 0) ? trimmed : null;
 }
 
+const BARE_HEX_PATTERN = /^[0-9a-fA-F]{6}$/;
+
+function normalizeCompactHex(value: string): string {
+  return BARE_HEX_PATTERN.test(value) ? `#${value}` : value;
+}
+
 function sanitizeValidationPath(path: unknown): string {
   const segments = Array.isArray(path) ? path.slice(0, MAX_VALIDATION_PATH_SEGMENTS) : [];
   const sanitized = segments.map((segment) => {
@@ -309,7 +315,7 @@ export function mapGeminiDtoToStyleProfile(input: unknown): StyleProfile {
         ]),
       );
     }
-    return { hex: parts[0]!, role: parts[1]! };
+    return { hex: normalizeCompactHex(parts[0]!), role: parts[1]! };
   });
 
   const observations = dto.observations.map((entry, index) => {
