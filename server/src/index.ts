@@ -1,52 +1,114 @@
 import type { AnalysisErrorResponse, AnalysisSuccessResponse } from '@reframe/shared';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { analyzeStyle, env, GEMINI_MODEL } from './gemini.js';
 
+export interface CreateAppOptions {
+  clientDistDir?: string;
+}
+
+export const DEFAULT_CLIENT_DIST_DIR = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  'client',
+  'dist',
+);
+
 const { PORT } = env;
-const app = express();
 
-app.use(express.json({ limit: '4mb' }));
+export function createApp(options: CreateAppOptions = {}) {
+  const clientDistDir = resolve(options.clientDistDir ?? DEFAULT_CLIENT_DIST_DIR);
+  const clientIndexPath = join(clientDistDir, 'index.html');
+  const hasFrontendBuild = existsSync(clientIndexPath);
+  const app = express();
 
-app.get('/api/health', (_request, response) => {
-  response.json({
-    status: 'ok',
-    service: 'reframe',
-    uptime: Number(process.uptime().toFixed(2)),
-    timestamp: new Date().toISOString(),
+  app.use(express.json({ limit: '4mb' }));
+
+  app.get('/api/health', (_request, response) => {
+    response.json({
+      status: 'ok',
+      service: 'reframe',
+      uptime: Number(process.uptime().toFixed(2)),
+      timestamp: new Date().toISOString(),
+    });
   });
-});
 
-app.post('/api/analyze-style', async (request, response) => {
-  const result = await analyzeStyle(request.body);
+  app.post('/api/analyze-style', async (request, response) => {
+    const result = await analyzeStyle(request.body);
 
-  if (!result.ok) {
-    const body: AnalysisErrorResponse = { ok: false, error: result.error };
-    response.status(result.status).json(body);
-    return;
+    if (!result.ok) {
+      const body: AnalysisErrorResponse = { ok: false, error: result.error };
+      response.status(result.status).json(body);
+      return;
+    }
+
+    const body: AnalysisSuccessResponse = {
+      ok: true,
+      model: GEMINI_MODEL,
+      profile: result.profile,
+      prompts: result.prompts,
+    };
+    response.json(body);
+  });
+
+  app.use('/api', (_request, response) => {
+    const body: AnalysisErrorResponse = { ok: false, error: 'not_found' };
+    response.status(404).json(body);
+  });
+
+  if (hasFrontendBuild) {
+    app.use(express.static(clientDistDir, { index: false, dotfiles: 'deny', redirect: false }));
+
+    app.use((request: Request, response: Response, next: NextFunction) => {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        next();
+        return;
+      }
+
+      if (request.path === '/api' || request.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+
+      response.sendFile(clientIndexPath, (error) => {
+        if (error) {
+          next(error);
+        }
+      });
+    });
+  } else {
+    app.use((_request, response) => {
+      const body: AnalysisErrorResponse = { ok: false, error: 'frontend_build_missing' };
+      response.status(503).json(body);
+    });
   }
 
-  const body: AnalysisSuccessResponse = {
-    ok: true,
-    model: GEMINI_MODEL,
-    profile: result.profile,
-    prompts: result.prompts,
-  };
-  response.json(body);
-});
+  app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
+    const status =
+      typeof error === 'object' && error !== null && 'status' in error && error.status === 413
+        ? 413
+        : 400;
 
-app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
-  const status =
-    typeof error === 'object' && error !== null && 'status' in error && error.status === 413
-      ? 413
-      : 400;
+    const body: AnalysisErrorResponse = {
+      ok: false,
+      error: status === 413 ? 'image_too_large' : 'invalid_request',
+    };
+    response.status(status).json(body);
+  });
 
-  const body: AnalysisErrorResponse = {
-    ok: false,
-    error: status === 413 ? 'image_too_large' : 'invalid_request',
-  };
-  response.status(status).json(body);
-});
+  return app;
+}
 
-app.listen(PORT, () => {
-  console.log(`ReFrame API ready on http://localhost:${PORT}`);
-});
+export const app = createApp();
+
+const isEntryPoint =
+  process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isEntryPoint) {
+  app.listen(PORT, () => {
+    console.log(`ReFrame ready on http://localhost:${PORT}`);
+  });
+}
