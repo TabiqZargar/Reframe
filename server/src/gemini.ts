@@ -119,7 +119,20 @@ export interface StyleAnalysisFailure {
   error: string;
 }
 
-export type StyleAnalysisResult = StyleAnalysisSuccess | StyleAnalysisFailure;
+export interface StyleAnalysisCancelled {
+  ok: false;
+  cancelled: true;
+}
+
+export interface AnalyzeStyleOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export type StyleAnalysisResult =
+  | StyleAnalysisSuccess
+  | StyleAnalysisFailure
+  | StyleAnalysisCancelled;
 
 const RequestBodySchema = z.strictObject({
   image: z.string().min(1).max(MAX_DATA_URL_CHARS),
@@ -494,8 +507,20 @@ function extractProfile(payload: unknown): StyleProfile {
   return mapGeminiDtoToStyleProfile(parsed);
 }
 
-export async function analyzeStyle(input: unknown): Promise<StyleAnalysisResult> {
+export async function analyzeStyle(
+  input: unknown,
+  options: AnalyzeStyleOptions = {},
+): Promise<StyleAnalysisResult> {
+  const { signal } = options;
+  let timeoutSignal: AbortSignal | undefined;
+
+  const cancelled = (): StyleAnalysisCancelled => ({ ok: false, cancelled: true });
+
   try {
+    if (signal?.aborted) {
+      return cancelled();
+    }
+
     if (!env.GEMINI_API_KEY) {
       throw new GeminiAnalysisError(503, 'gemini_key_not_configured');
     }
@@ -505,7 +530,19 @@ export async function analyzeStyle(input: unknown): Promise<StyleAnalysisResult>
       throw new GeminiAnalysisError(400, 'invalid_request');
     }
 
+    if (signal?.aborted) {
+      return cancelled();
+    }
+
     const image = decodeImage(parsed.data.image);
+
+    if (signal?.aborted) {
+      return cancelled();
+    }
+
+    timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+
     const response = await fetch(GEMINI_URL, {
       method: 'POST',
       headers: {
@@ -531,7 +568,7 @@ export async function analyzeStyle(input: unknown): Promise<StyleAnalysisResult>
           },
         },
       }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: requestSignal,
     });
 
     if (!response.ok) {
@@ -554,6 +591,9 @@ export async function analyzeStyle(input: unknown): Promise<StyleAnalysisResult>
 
     return { ok: true, profile, prompts };
   } catch (error) {
+    if (signal?.aborted) {
+      return cancelled();
+    }
     if (error instanceof GeminiAnalysisError) {
       if (error.diagnostic) {
         logProviderDiagnostic(error.diagnostic);
@@ -563,7 +603,7 @@ export async function analyzeStyle(input: unknown): Promise<StyleAnalysisResult>
       }
       return { ok: false, status: error.status, error: error.code };
     }
-    if (error instanceof Error && error.name === 'TimeoutError') {
+    if (timeoutSignal?.aborted || (error instanceof Error && error.name === 'TimeoutError')) {
       return { ok: false, status: 504, error: 'gemini_timeout' };
     }
     return { ok: false, status: 502, error: 'gemini_request_failed' };

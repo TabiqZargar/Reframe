@@ -107,6 +107,25 @@ const mockFetch = async (input: string | URL | Request, init?: RequestInit): Pro
   return nextResponse;
 };
 
+function pendingFetch(onSignal: (signal: AbortSignal) => void): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(input), init });
+    const signal = init?.signal;
+    if (!signal) {
+      throw new Error('missing abort signal');
+    }
+    onSignal(signal);
+    return await new Promise<Response>((_resolve, reject) => {
+      const onAbort = () => reject(signal.reason);
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }) as typeof fetch;
+}
+
 beforeEach(() => {
   globalThis.fetch = mockFetch as typeof fetch;
   console.warn = (...args: Parameters<typeof console.warn>) => {
@@ -838,4 +857,132 @@ test('maps provider authentication details to a sanitized error', async () => {
     status: 502,
     error: 'gemini_authentication_failed',
   });
+});
+
+test('does not start an upstream request when the client signal is already aborted', async () => {
+  const controller = new AbortController();
+  controller.abort();
+
+  const result = await analyzeStyle({ image: imageDataUrl }, { signal: controller.signal });
+
+  assert.deepEqual(result, { ok: false, cancelled: true });
+  assert.equal(calls.length, 0);
+});
+
+test('aborts the active upstream request when the client signal aborts', async () => {
+  let resolveStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    resolveStarted = resolve;
+  });
+  let upstreamSignal: AbortSignal | undefined;
+
+  globalThis.fetch = pendingFetch((signal) => {
+    upstreamSignal = signal;
+    resolveStarted();
+  });
+
+  const controller = new AbortController();
+  const pending = analyzeStyle({ image: imageDataUrl }, { signal: controller.signal });
+  await started;
+  controller.abort();
+
+  const result = await pending;
+
+  assert.equal(upstreamSignal?.aborted, true);
+  assert.deepEqual(result, { ok: false, cancelled: true });
+});
+
+test('keeps timeout distinct from client cancellation', async () => {
+  let upstreamSignal: AbortSignal | undefined;
+  globalThis.fetch = pendingFetch((signal) => {
+    upstreamSignal = signal;
+  });
+
+  const controller = new AbortController();
+  const result = await analyzeStyle(
+    { image: imageDataUrl },
+    { signal: controller.signal, timeoutMs: 0 },
+  );
+
+  assert.equal(upstreamSignal?.aborted, true);
+  assert.equal(controller.signal.aborted, false);
+  assert.deepEqual(result, { ok: false, status: 504, error: 'gemini_timeout' });
+});
+
+test('prefers client cancellation when client and timeout abort together', async () => {
+  const controller = new AbortController();
+  let upstreamSignal: AbortSignal | undefined;
+
+  globalThis.fetch = pendingFetch((signal) => {
+    upstreamSignal = signal;
+    signal.addEventListener('abort', () => controller.abort(), { once: true });
+  });
+
+  const result = await analyzeStyle(
+    { image: imageDataUrl },
+    { signal: controller.signal, timeoutMs: 0 },
+  );
+
+  assert.equal(upstreamSignal?.aborted, true);
+  assert.equal(controller.signal.aborted, true);
+  assert.deepEqual(result, { ok: false, cancelled: true });
+});
+
+test('does not cancel the client signal after a normal response', async () => {
+  nextResponse = dtoResponse(sampleProfile);
+
+  const controller = new AbortController();
+  const result = await analyzeStyle({ image: imageDataUrl }, { signal: controller.signal });
+
+  assert.equal(result.ok, true);
+  assert.equal(controller.signal.aborted, false);
+});
+
+test('keeps a cancelled request from affecting a concurrent request', async () => {
+  let resolveFirstStarted!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    resolveFirstStarted = resolve;
+  });
+  let firstSignal: AbortSignal | undefined;
+  let fetchCount = 0;
+
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(input), init });
+    const signal = init?.signal;
+    if (!signal) {
+      throw new Error('missing abort signal');
+    }
+
+    const callIndex = fetchCount;
+    fetchCount += 1;
+
+    if (callIndex === 0) {
+      firstSignal = signal;
+      return await new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => reject(signal.reason);
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+        resolveFirstStarted();
+      });
+    }
+
+    return dtoResponse(sampleProfile);
+  }) as typeof fetch;
+
+  const controller = new AbortController();
+  const cancelledRequest = analyzeStyle({ image: imageDataUrl }, { signal: controller.signal });
+  await firstStarted;
+
+  const unaffected = await analyzeStyle({ image: imageDataUrl });
+  assert.equal(unaffected.ok, true);
+
+  controller.abort();
+  const cancelledResult = await cancelledRequest;
+
+  assert.equal(firstSignal?.aborted, true);
+  assert.deepEqual(cancelledResult, { ok: false, cancelled: true });
+  assert.equal(unaffected.ok, true);
 });

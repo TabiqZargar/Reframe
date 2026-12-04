@@ -99,22 +99,49 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   });
 
-  app.post('/api/analyze-style', analysisLimiter, async (request, response) => {
-    const result = await analyzeStyle(request.body);
-
-    if (!result.ok) {
-      const body: AnalysisErrorResponse = { ok: false, error: result.error };
-      response.status(result.status).json(body);
-      return;
-    }
-
-    const body: AnalysisSuccessResponse = {
-      ok: true,
-      model: GEMINI_MODEL,
-      profile: result.profile,
-      prompts: result.prompts,
+  app.post('/api/analyze-style', analysisLimiter, async (request, response, next) => {
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!response.writableFinished) {
+        controller.abort();
+      }
     };
-    response.json(body);
+    const canWriteResponse = () =>
+      !controller.signal.aborted && !response.destroyed && !response.writableEnded;
+
+    response.on('close', onClose);
+
+    try {
+      const result = await analyzeStyle(request.body, { signal: controller.signal });
+
+      if (!result.ok && 'cancelled' in result) {
+        return;
+      }
+
+      if (!canWriteResponse()) {
+        return;
+      }
+
+      if (!result.ok) {
+        const body: AnalysisErrorResponse = { ok: false, error: result.error };
+        response.status(result.status).json(body);
+        return;
+      }
+
+      const body: AnalysisSuccessResponse = {
+        ok: true,
+        model: GEMINI_MODEL,
+        profile: result.profile,
+        prompts: result.prompts,
+      };
+      response.json(body);
+    } catch (error) {
+      if (canWriteResponse()) {
+        next(error);
+      }
+    } finally {
+      response.off('close', onClose);
+    }
   });
 
   app.use('/api', (_request, response) => {
