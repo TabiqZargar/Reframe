@@ -15,6 +15,20 @@ export interface AnalysisRateLimitOptions {
 export interface CreateAppOptions {
   clientDistDir?: string;
   analysisRateLimit?: AnalysisRateLimitOptions;
+  maxConcurrentAnalyses?: number;
+}
+
+const DEFAULT_MAX_CONCURRENT_ANALYSES = 4;
+
+function resolveMaxConcurrentAnalyses(value: number | undefined): number {
+  const maxConcurrentAnalyses =
+    value === undefined ? DEFAULT_MAX_CONCURRENT_ANALYSES : value;
+
+  if (!Number.isInteger(maxConcurrentAnalyses) || maxConcurrentAnalyses < 1) {
+    throw new RangeError('maxConcurrentAnalyses must be a positive integer');
+  }
+
+  return maxConcurrentAnalyses;
 }
 
 const DEFAULT_ANALYSIS_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
@@ -71,6 +85,29 @@ function isStaticAssetRequest(pathname: string): boolean {
 const { PORT } = env;
 
 export function createApp(options: CreateAppOptions = {}) {
+  const maxConcurrentAnalyses = resolveMaxConcurrentAnalyses(
+    options.maxConcurrentAnalyses,
+  );
+  let activeAnalyses = 0;
+
+  const tryAcquireAnalysisPermit = (): (() => void) | null => {
+    if (activeAnalyses >= maxConcurrentAnalyses) {
+      return null;
+    }
+
+    activeAnalyses += 1;
+    let released = false;
+
+    return () => {
+      if (released) {
+        return;
+      }
+
+      released = true;
+      activeAnalyses -= 1;
+    };
+  };
+
   const clientDistDir = resolve(options.clientDistDir ?? DEFAULT_CLIENT_DIST_DIR);
   const clientIndexPath = join(clientDistDir, 'index.html');
   const hasFrontendBuild = existsSync(clientIndexPath);
@@ -108,10 +145,29 @@ export function createApp(options: CreateAppOptions = {}) {
     };
     const canWriteResponse = () =>
       !controller.signal.aborted && !response.destroyed && !response.writableEnded;
+    let releaseAnalysisPermit: (() => void) | null = null;
 
     response.on('close', onClose);
 
     try {
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      releaseAnalysisPermit = tryAcquireAnalysisPermit();
+
+      if (!releaseAnalysisPermit) {
+        if (canWriteResponse()) {
+          const body: AnalysisErrorResponse = { ok: false, error: 'analysis_overloaded' };
+          response.status(503).json(body);
+        }
+        return;
+      }
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
       const result = await analyzeStyle(request.body, { signal: controller.signal });
 
       if (!result.ok && 'cancelled' in result) {
@@ -140,6 +196,7 @@ export function createApp(options: CreateAppOptions = {}) {
         next(error);
       }
     } finally {
+      releaseAnalysisPermit?.();
       response.off('close', onClose);
     }
   });
