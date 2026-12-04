@@ -1,7 +1,7 @@
 import type { AnalysisErrorResponse, AnalysisSuccessResponse } from '@reframe/shared';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeStyle, env, GEMINI_MODEL } from './gemini.js';
 
@@ -16,6 +16,46 @@ export const DEFAULT_CLIENT_DIST_DIR = join(
   'client',
   'dist',
 );
+
+const ASSET_DIRECTORY_PREFIX = '/assets/';
+const STATIC_ASSET_EXTENSIONS = new Set([
+  '.avif',
+  '.cjs',
+  '.css',
+  '.eot',
+  '.gif',
+  '.ico',
+  '.jpeg',
+  '.jpg',
+  '.js',
+  '.json',
+  '.map',
+  '.mjs',
+  '.mp3',
+  '.mp4',
+  '.otf',
+  '.pdf',
+  '.png',
+  '.svg',
+  '.ttf',
+  '.txt',
+  '.wasm',
+  '.wav',
+  '.webm',
+  '.webmanifest',
+  '.webp',
+  '.woff',
+  '.woff2',
+  '.xml',
+]);
+
+function isStaticAssetRequest(pathname: string): boolean {
+  if (pathname.startsWith(ASSET_DIRECTORY_PREFIX)) {
+    return true;
+  }
+
+  return STATIC_ASSET_EXTENSIONS.has(extname(pathname).toLowerCase());
+}
 
 const { PORT } = env;
 
@@ -70,6 +110,11 @@ export function createApp(options: CreateAppOptions = {}) {
 
       if (request.path === '/api' || request.path.startsWith('/api/')) {
         next();
+        return;
+      }
+
+      if (isStaticAssetRequest(request.path)) {
+        response.status(404).type('text/plain; charset=utf-8').send('Not found');
         return;
       }
 

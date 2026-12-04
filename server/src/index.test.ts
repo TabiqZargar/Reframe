@@ -49,6 +49,7 @@ before(() => {
   missingDistDir = mkdtempSync(join(TMP_ROOT, 'reframe-missing-frontend-'));
   writeFileSync(join(builtDistDir, 'index.html'), INDEX_HTML);
   writeFileSync(join(builtDistDir, 'app.js'), 'console.log("reframe");');
+  writeFileSync(join(builtDistDir, 'styles.css'), 'body { color: red; }');
   builtApp = createApp({ clientDistDir: builtDistDir });
   missingBuildApp = createApp({ clientDistDir: missingDistDir });
 });
@@ -70,6 +71,15 @@ test('serves built static assets from the client dist directory', async () => {
   });
 });
 
+test('serves built CSS assets with the correct content type', async () => {
+  await withServer(builtApp, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/styles.css`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') ?? '', /text\/css/);
+    assert.equal(await response.text(), 'body { color: red; }');
+  });
+});
+
 test('serves the built frontend index at the root route', async () => {
   await withServer(builtApp, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/`);
@@ -85,6 +95,42 @@ test('falls back to the frontend index for client-side routes', async () => {
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type') ?? '', /text\/html/);
     assert.equal(await response.text(), INDEX_HTML);
+  });
+});
+
+test('falls back to the frontend index for a deep link containing a dot', async () => {
+  await withServer(builtApp, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/workspace/report.v2`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') ?? '', /text\/html/);
+    assert.equal(await response.text(), INDEX_HTML);
+  });
+});
+
+test('returns 404 for missing static assets instead of the SPA index', async () => {
+  await withServer(builtApp, async (baseUrl) => {
+    for (const assetPath of ['/assets/missing.js', '/assets/missing.css', '/favicon.ico']) {
+      const response = await fetch(`${baseUrl}${assetPath}`);
+      assert.equal(response.status, 404);
+      assert.match(response.headers.get('content-type') ?? '', /text\/plain/);
+      assert.doesNotMatch(await response.text(), /<div id="root">/);
+    }
+  });
+});
+
+test('preserves HEAD behavior for existing assets, missing assets, and deep links', async () => {
+  await withServer(builtApp, async (baseUrl) => {
+    const asset = await fetch(`${baseUrl}/app.js`, { method: 'HEAD' });
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get('content-type') ?? '', /javascript/);
+
+    const missingAsset = await fetch(`${baseUrl}/assets/missing.js`, { method: 'HEAD' });
+    assert.equal(missingAsset.status, 404);
+    assert.match(missingAsset.headers.get('content-type') ?? '', /text\/plain/);
+
+    const deepLink = await fetch(`${baseUrl}/workspace/report.v2`, { method: 'HEAD' });
+    assert.equal(deepLink.status, 200);
+    assert.match(deepLink.headers.get('content-type') ?? '', /text\/html/);
   });
 });
 
