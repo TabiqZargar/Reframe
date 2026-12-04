@@ -7,10 +7,14 @@ import { after, before, test } from 'node:test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Express } from 'express';
+import { env } from './gemini.js';
 import { createApp } from './index.js';
 
 const TMP_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'tmp');
 const INDEX_HTML = '<!doctype html><html><body><div id="root"></div></body></html>';
+const EXPECTED_ANALYSIS_ERROR = env.GEMINI_API_KEY
+  ? { status: 400, body: { ok: false, error: 'invalid_request' } }
+  : { status: 503, body: { ok: false, error: 'gemini_key_not_configured' } };
 
 let builtApp: Express;
 let missingBuildApp: Express;
@@ -27,6 +31,19 @@ async function withServer(app: Express, callback: (baseUrl: string) => Promise<v
   } finally {
     await closeServer(server);
   }
+}
+
+async function postAnalysis(baseUrl: string) {
+  return fetch(`${baseUrl}/api/analyze-style`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+}
+
+async function assertAnalysisHandlerResponse(response: Response) {
+  assert.equal(response.status, EXPECTED_ANALYSIS_ERROR.status);
+  assert.deepEqual(await response.json(), EXPECTED_ANALYSIS_ERROR.body);
 }
 
 async function closeServer(server: Server): Promise<void> {
@@ -168,6 +185,84 @@ test('returns an API JSON 404 for unknown API routes instead of index.html', asy
       assert.match(response.headers.get('content-type') ?? '', /application\/json/);
       assert.deepEqual(await response.json(), { ok: false, error: 'not_found' });
     }
+  });
+});
+
+test('sets security headers on API and frontend responses', async () => {
+  await withServer(builtApp, async (baseUrl) => {
+    for (const path of ['/api/health', '/']) {
+      const response = await fetch(`${baseUrl}${path}`);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+      assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');
+      assert.equal(response.headers.get('x-powered-by'), null);
+      assert.equal(response.headers.get('content-security-policy'), null);
+    }
+  });
+});
+
+test('rate limits analysis requests and returns a JSON 429 response', async () => {
+  const rateLimitedApp = createApp({
+    clientDistDir: builtDistDir,
+    analysisRateLimit: { windowMs: 60_000, limit: 2 },
+  });
+
+  await withServer(rateLimitedApp, async (baseUrl) => {
+    for (let requestCount = 0; requestCount < 2; requestCount += 1) {
+      await assertAnalysisHandlerResponse(await postAnalysis(baseUrl));
+    }
+
+    const limited = await postAnalysis(baseUrl);
+    assert.equal(limited.status, 429);
+    assert.match(limited.headers.get('content-type') ?? '', /application\/json/);
+    assert.equal(limited.headers.get('ratelimit-policy'), '2;w=60');
+    assert.match(limited.headers.get('ratelimit') ?? '', /limit=2/);
+    assert.match(limited.headers.get('ratelimit') ?? '', /remaining=0/);
+    assert.ok(limited.headers.get('retry-after'));
+    assert.deepEqual(await limited.json(), { ok: false, error: 'rate_limit_exceeded' });
+  });
+});
+
+test('isolates analysis rate limits between app instances', async () => {
+  const exhaustedApp = createApp({
+    clientDistDir: builtDistDir,
+    analysisRateLimit: { windowMs: 60_000, limit: 1 },
+  });
+  const independentApp = createApp({
+    clientDistDir: builtDistDir,
+    analysisRateLimit: { windowMs: 60_000, limit: 1 },
+  });
+
+  await withServer(exhaustedApp, async (baseUrl) => {
+    await assertAnalysisHandlerResponse(await postAnalysis(baseUrl));
+    const limited = await postAnalysis(baseUrl);
+    assert.equal(limited.status, 429);
+  });
+
+  await withServer(independentApp, async (baseUrl) => {
+    await assertAnalysisHandlerResponse(await postAnalysis(baseUrl));
+  });
+});
+
+test('keeps health checks and static assets outside the analysis rate limit', async () => {
+  const rateLimitedApp = createApp({
+    clientDistDir: builtDistDir,
+    analysisRateLimit: { windowMs: 60_000, limit: 1 },
+  });
+
+  await withServer(rateLimitedApp, async (baseUrl) => {
+    const asset = await fetch(`${baseUrl}/app.js`);
+    assert.equal(asset.status, 200);
+
+    const health = await fetch(`${baseUrl}/api/health`);
+    assert.equal(health.status, 200);
+
+    const firstAnalysis = await postAnalysis(baseUrl);
+    assert.notEqual(firstAnalysis.status, 429);
+
+    const secondAnalysis = await postAnalysis(baseUrl);
+    assert.equal(secondAnalysis.status, 429);
   });
 });
 

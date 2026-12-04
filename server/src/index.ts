@@ -1,13 +1,24 @@
 import type { AnalysisErrorResponse, AnalysisSuccessResponse } from '@reframe/shared';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
 import { existsSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeStyle, env, GEMINI_MODEL } from './gemini.js';
 
+export interface AnalysisRateLimitOptions {
+  windowMs?: number;
+  limit?: number;
+}
+
 export interface CreateAppOptions {
   clientDistDir?: string;
+  analysisRateLimit?: AnalysisRateLimitOptions;
 }
+
+const DEFAULT_ANALYSIS_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const DEFAULT_ANALYSIS_RATE_LIMIT_MAX = 20;
 
 export const DEFAULT_CLIENT_DIST_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -63,8 +74,20 @@ export function createApp(options: CreateAppOptions = {}) {
   const clientDistDir = resolve(options.clientDistDir ?? DEFAULT_CLIENT_DIST_DIR);
   const clientIndexPath = join(clientDistDir, 'index.html');
   const hasFrontendBuild = existsSync(clientIndexPath);
+  const analysisRateLimit = options.analysisRateLimit ?? {};
   const app = express();
+  const analysisLimiter = rateLimit({
+    windowMs: analysisRateLimit.windowMs ?? DEFAULT_ANALYSIS_RATE_LIMIT_WINDOW_MS,
+    limit: analysisRateLimit.limit ?? DEFAULT_ANALYSIS_RATE_LIMIT_MAX,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    handler: (_request, response) => {
+      const body: AnalysisErrorResponse = { ok: false, error: 'rate_limit_exceeded' };
+      response.status(429).json(body);
+    },
+  });
 
+  app.use(helmet({ contentSecurityPolicy: false }));
   app.use(express.json({ limit: '4mb' }));
 
   app.get('/api/health', (_request, response) => {
@@ -76,7 +99,7 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   });
 
-  app.post('/api/analyze-style', async (request, response) => {
+  app.post('/api/analyze-style', analysisLimiter, async (request, response) => {
     const result = await analyzeStyle(request.body);
 
     if (!result.ok) {

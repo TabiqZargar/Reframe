@@ -83,6 +83,7 @@ The target-image upload area is reserved for a future editing workflow. Target-i
 | Build tool | Vite |
 | Styling | Tailwind CSS v4 |
 | Backend | Node.js, Express 5 |
+| Security | Helmet, express-rate-limit |
 | Validation | Zod |
 | AI analysis | Google Gemini |
 | Shared contracts | TypeScript and Zod |
@@ -337,6 +338,27 @@ Reference images are converted into data URLs by the client and sent to the back
 
 Review the applicable Google service data-handling terms before using sensitive images. ReFrame does not currently provide its own account-based storage or analysis-history feature.
 
+## Security hardening
+
+The Express server applies Helmet security headers to API and static frontend responses. Helmet removes the `X-Powered-By` header and adds headers such as `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, and `Strict-Transport-Security`.
+
+Content Security Policy (CSP) is intentionally disabled for now. A restrictive policy can block legitimate scripts, styles, fonts, or connections if it is enabled without testing against the real frontend. Add a report-only policy, review browser violations, and then enforce a tested policy before claiming CSP protection.
+
+`POST /api/analyze-style` is limited to 20 requests per client IP address per 15 minutes. Rate-limited requests receive HTTP `429` with the standard API error shape:
+
+```json
+{
+  "ok": false,
+  "error": "rate_limit_exceeded"
+}
+```
+
+The limiter sends standard `RateLimit` and `Retry-After` headers. Health checks and static frontend assets do not count against the analysis limit.
+
+The rate limiter uses an in-memory store. Its counters are local to one server process, reset when that process restarts, and are not shared between multiple instances. A multi-instance deployment needs a shared store such as Redis for consistent enforcement.
+
+ReFrame does not set Express `trust proxy`. If the server is placed behind a reverse proxy without trusted-proxy configuration, Express may see the proxy address rather than the client address, causing clients to share one rate-limit bucket. Configure `trust proxy` only after verifying the actual proxy topology. Never enable permissive forwarding trust, because clients could spoof `X-Forwarded-For` and bypass IP-based limits.
+
 ## Testing
 
 Run the complete test suite:
@@ -367,7 +389,9 @@ Component-level browser behavior, broader browser/E2E testing, and screen-reader
 - The Gemini model identifier is currently hardcoded in `server/src/gemini.ts`.
 - The client has a 2 MB image limit.
 - There is no database or persistent analysis history.
-- Authentication and rate limiting are not implemented.
+- Authentication is not implemented.
+- Rate limiting is in-memory and process-local; it is not shared across multiple server instances.
+- Content Security Policy is not enabled yet.
 - There is no automatic retry or queue for failed Gemini requests.
 - No CORS middleware is configured; development relies on the Vite proxy.
 - Production requires appropriate same-origin API routing or a reverse proxy.
@@ -382,7 +406,8 @@ The following are planned areas of work, not currently implemented features.
 - [ ] Complete browser QA and accessibility review.
 - [ ] Add component-level and browser interaction tests.
 - [ ] Decide and document a production deployment architecture.
-- [ ] Add rate limiting and public-deployment hardening.
+- [ ] Add a shared rate-limit store and verify proxy/client-IP handling for multi-instance deployment.
+- [ ] Roll out a tested Content Security Policy, starting in report-only mode.
 - [ ] Document image handling and privacy expectations in greater detail.
 - [ ] Explore target-image style transfer and edited-image export.
 - [ ] Consider analysis history and persistence after the core workflow is stable.
