@@ -39,24 +39,27 @@ export function PromptWorkspace({ prompts }: PromptWorkspaceProps) {
   };
 
   return (
-    <section aria-labelledby={headingId} className="border-t border-line pt-7">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+    <section aria-labelledby={headingId} className="border-t border-line pt-10 sm:pt-12">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
-            Prompt workspace
-          </p>
-          <h3 id={headingId} className="mt-1 text-base font-semibold text-ink">
-            Three ways to use this look
+          <p className="text-sm font-medium text-accent">Prompts</p>
+          <h3
+            id={headingId}
+            className="mt-2 max-w-3xl text-balance font-display text-3xl font-semibold tracking-[-0.035em] text-accent sm:text-4xl lg:text-5xl"
+          >
+            Take this aesthetic further.
           </h3>
         </div>
-        <p className="text-xs text-muted">Each prompt preserves the analyzed treatment.</p>
+        <p className="max-w-sm text-sm leading-6 text-muted sm:text-right">
+          Each prompt preserves the analyzed treatment.
+        </p>
       </div>
 
       <div
         role="tablist"
         aria-label="Prompt variants"
         aria-orientation="horizontal"
-        className="mt-5 grid grid-cols-3 border-b border-line"
+        className="mt-6 grid grid-cols-3 gap-1 rounded-full border border-line bg-surface-raised p-1.5"
       >
         {prompts.map((prompt, index) => {
           const isSelected = index === safeIndex;
@@ -81,10 +84,10 @@ export function PromptWorkspace({ prompts }: PromptWorkspaceProps) {
               onKeyDown={(event) => {
                 handleTabKeyDown(event, index);
               }}
-              className={`-mb-px min-w-0 rounded-t border-b-2 px-1 py-2 text-center text-xs leading-tight transition-colors motion-reduce:transition-none sm:px-3 sm:text-sm ${
+              className={`min-w-0 rounded-full px-2.5 py-2.5 text-center text-xs font-medium leading-tight transition-colors motion-reduce:transition-none sm:px-4 sm:text-sm ${
                 isSelected
-                  ? 'border-accent text-accent'
-                  : 'border-transparent text-muted hover:text-ink'
+                  ? 'bg-accent text-accent-ink'
+                  : 'text-muted hover:bg-white/5 hover:text-ink'
               }`}
             >
               {prompt.label}
@@ -107,15 +110,20 @@ export function PromptWorkspace({ prompts }: PromptWorkspaceProps) {
             hidden={!isSelected}
             className="mt-4"
           >
-            <div className="flex items-start justify-between gap-3">
-              <p className="min-w-0 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted">
-                {prompt.text}
-              </p>
-              <CopyButton
-                text={prompt.text}
-                label={getPromptCopyLabel(prompt)}
-                active={isSelected}
-              />
+            <div className="rounded-[1.75rem] border border-line bg-surface-sunken p-5 sm:p-8">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-accent">{prompt.label}</p>
+                  <p className="mt-4 whitespace-pre-wrap break-words text-base leading-8 text-ink sm:text-lg sm:leading-9">
+                    {prompt.text}
+                  </p>
+                </div>
+                <CopyButton
+                  text={prompt.text}
+                  label={getPromptCopyLabel(prompt)}
+                  active={isSelected}
+                />
+              </div>
             </div>
           </div>
         );

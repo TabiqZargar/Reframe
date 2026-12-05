@@ -22,24 +22,30 @@ export function ImageUploadPanel({
   onRemove,
 }: ImageUploadPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const isReference = slot === 'reference';
 
   const openPicker = () => inputRef.current?.click();
 
   return (
-    <section className="flex min-w-0 flex-col rounded-lg border border-line bg-surface p-5">
-      <div className="mb-4 flex items-start justify-between gap-4">
+    <section
+      className={`flex min-w-0 flex-col rounded-[1.75rem] border p-3 sm:p-4 ${
+        isReference ? 'border-accent/40 bg-accent-wash' : 'border-line bg-surface-raised'
+      }`}
+    >
+      <div className="mb-3 flex items-start gap-3 px-1 pt-1">
+        <span
+          className={`mt-1 h-10 w-1 rounded-full ${isReference ? 'bg-accent' : 'bg-line-strong'}`}
+          aria-hidden="true"
+        />
         <div>
-          <p className="text-xs font-medium uppercase tracking-[0.16em] text-accent">
-            {slot === 'reference' ? '01 / Source' : '02 / Destination'}
+          <p className={`text-xs font-medium ${isReference ? 'text-accent' : 'text-muted'}`}>
+            {isReference ? 'Primary reference' : 'Optional target'}
           </p>
-          <h2 className="mt-1 text-lg font-semibold text-ink">{title}</h2>
-          <p className="mt-1 text-sm text-muted">{hint}</p>
+          <h2 className="mt-1 font-display text-2xl font-semibold tracking-[-0.03em] text-ink">
+            {title}
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted">{hint}</p>
         </div>
-        {image && (
-          <span className="shrink-0 rounded border border-line px-2 py-1 text-[11px] text-muted">
-            Selected
-          </span>
-        )}
       </div>
 
       <input
@@ -57,29 +63,30 @@ export function ImageUploadPanel({
       />
 
       {image ? (
-        <div className="relative aspect-[4/3] overflow-hidden rounded-md border border-line bg-canvas">
-          <img
-            src={image.url}
-            alt={`${title} preview`}
-            className="size-full object-contain"
-          />
-          <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 border-t border-line bg-canvas/90 px-3 py-2">
+        <div className="relative aspect-[4/3] overflow-hidden rounded-[1.25rem] border border-white/10 bg-black">
+          <img src={image.url} alt={`${title} preview`} className="size-full object-cover" />
+          <span className="absolute left-3 top-3 rounded-full bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink">
+            {isReference ? 'Reference' : 'Target'}
+          </span>
+          <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-canvas p-3 sm:flex-nowrap">
             <div className="min-w-0">
-              <p className="truncate text-sm text-ink">{image.name}</p>
-              <p className="text-xs text-muted">{formatBytes(image.size)}</p>
+              <p className="truncate text-sm font-medium text-ink">{image.name}</p>
+              <p className="mt-0.5 text-[11px] text-muted">{formatBytes(image.size)}</p>
             </div>
-            <div className="flex shrink-0 gap-2">
+            <div className="flex shrink-0 gap-1.5">
               <button
                 type="button"
                 onClick={openPicker}
-                className="rounded border border-line px-3 py-1.5 text-xs text-ink transition-colors hover:border-accent hover:text-accent"
+                aria-label={`Replace ${title}`}
+                className="rounded-full border border-white/10 bg-surface px-3 py-1.5 text-[11px] font-medium text-ink transition-colors hover:border-accent/50 hover:text-accent motion-reduce:transition-none"
               >
                 Replace
               </button>
               <button
                 type="button"
                 onClick={() => onRemove(slot)}
-                className="rounded border border-line px-3 py-1.5 text-xs text-muted transition-colors hover:border-red-400/60 hover:text-red-300"
+                aria-label={`Remove ${title}`}
+                className="rounded-full border border-white/10 bg-surface px-3 py-1.5 text-[11px] font-medium text-muted transition-colors hover:border-danger/50 hover:text-danger motion-reduce:transition-none"
               >
                 Remove
               </button>
@@ -90,18 +97,38 @@ export function ImageUploadPanel({
         <button
           type="button"
           onClick={openPicker}
-          className="group flex aspect-[4/3] w-full flex-col items-center justify-center gap-3 rounded-md border border-dashed border-line bg-canvas text-center transition-colors hover:border-accent/70"
+          className={`group flex aspect-[4/3] w-full flex-col items-center justify-center gap-4 rounded-[1.25rem] border border-dashed px-5 text-center transition-colors motion-reduce:transition-none ${
+            isReference
+              ? 'border-accent/30 bg-accent/5 hover:border-accent/60 hover:bg-accent/10'
+              : 'border-line-strong bg-surface-sunken hover:border-white/25 hover:bg-surface'
+          }`}
         >
-          <span className="flex size-11 items-center justify-center rounded-md border border-line bg-surface-raised text-lg text-muted group-hover:text-accent">
+          <span
+            className={`flex size-14 items-center justify-center rounded-full border text-2xl font-light leading-none transition-colors motion-reduce:transition-none ${
+              isReference
+                ? 'border-accent/30 bg-accent/10 text-accent'
+                : 'border-line bg-surface text-muted group-hover:border-accent/30 group-hover:text-accent'
+            }`}
+            aria-hidden="true"
+          >
             +
           </span>
-          <span className="text-sm font-medium text-ink">Choose {slot} image</span>
-          <span className="text-xs text-muted">JPG, PNG or WEBP · up to 2 MB</span>
+          <span>
+            <span className="block font-display text-lg font-medium text-ink">
+              Choose {slot} image
+            </span>
+            <span className="mt-1.5 block text-xs text-muted">
+              JPG, PNG or WEBP · up to 2 MB
+            </span>
+          </span>
         </button>
       )}
 
       {error && (
-        <p className="mt-3 text-xs text-red-300" role="alert">
+        <p
+          className="mt-3 rounded-2xl border border-danger/30 bg-danger/10 px-4 py-3 text-xs leading-relaxed text-danger"
+          role="alert"
+        >
           {error}
         </p>
       )}

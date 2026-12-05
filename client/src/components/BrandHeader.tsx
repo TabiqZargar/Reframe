@@ -1,20 +1,25 @@
 export function BrandHeader() {
   return (
-    <header className="border-b border-line bg-canvas/80">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
-        <div className="flex items-center gap-3">
-          <div className="flex size-9 items-center justify-center rounded-md border border-line bg-surface-raised text-sm font-semibold tracking-tight text-accent">
-            RF
+    <header className="relative z-20 border-b border-line">
+      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center gap-3.5">
+          <div
+            className="flex size-11 items-center justify-center rounded-2xl bg-accent text-accent-ink"
+            aria-hidden="true"
+          >
+            <span className="font-display text-sm font-extrabold tracking-[-0.04em]">RF</span>
           </div>
           <div>
-            <p className="text-sm font-semibold tracking-[0.18em] text-ink">REFRAME</p>
-            <p className="text-xs text-muted">Visual style workspace</p>
+            <p className="font-display text-lg font-semibold leading-none tracking-[-0.03em] text-ink">
+              ReFrame
+            </p>
+            <p className="mt-1.5 text-xs leading-none text-muted">Visual style workspace</p>
           </div>
         </div>
-        <div className="flex items-center gap-2 text-xs text-muted">
-          <span className="size-1.5 rounded-full bg-accent" />
-          <span>API-connected workspace</span>
-        </div>
+        <p className="hidden items-center gap-2 text-sm text-muted sm:flex">
+          <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+          Reference-led analysis
+        </p>
       </div>
     </header>
   );

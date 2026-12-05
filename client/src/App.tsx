@@ -153,71 +153,121 @@ export default function App() {
     : analysis.status === 'analyzing'
       ? 'Analyzing the reference image…'
       : analysis.status === 'error'
-        ? 'Analysis failed. Your image is still selected.'
+        ? 'Analysis failed. Your reference is still selected.'
         : analysis.status === 'success'
-          ? 'Analysis ready. Copy a prompt or run it again.'
-          : 'Reference ready. Analyze to extract its visual language.';
+          ? 'Analysis ready.'
+          : 'Reference ready. Run the analysis when you are.';
+
+  const isAnalyzing = analysis.status === 'analyzing';
 
   return (
-    <div className="min-h-dvh bg-canvas text-ink">
-      <BrandHeader />
+    <div className="relative isolate min-h-dvh overflow-x-clip bg-canvas text-ink">
+      <div className="page-light-leaks" aria-hidden="true" />
+      <div className="page-vignette" aria-hidden="true" />
+      <div className="grain-overlay" aria-hidden="true" />
 
-      <main className="mx-auto max-w-6xl px-6 pb-16 pt-12">
-        <div className="max-w-3xl">
-          <p className="text-xs font-medium uppercase tracking-[0.2em] text-accent">
-            Aesthetic analysis
-          </p>
-          <h1 className="mt-4 text-4xl font-semibold leading-tight tracking-tight text-ink sm:text-5xl">
-            Take the look of one image. Understand what makes it work.
-          </h1>
-          <p className="mt-4 text-base leading-relaxed text-muted">
-            Choose a reference for its color, texture, and mood, then analyze its visual
-            language. Target-image editing stays reserved for a later phase.
-          </p>
-        </div>
+      <div className="relative z-10">
+        <BrandHeader />
 
-        <div className="mt-10 grid gap-5 lg:grid-cols-2">
-          <ImageUploadPanel
-            slot="reference"
-            title="Reference image"
-            hint="The aesthetic ReFrame will analyze."
-            image={assets.reference}
-            error={errors.reference}
-            onSelect={handleSelect}
-            onRemove={handleRemove}
-          />
-          <ImageUploadPanel
-            slot="target"
-            title="Target image"
-            hint="Saved for the later editing phase."
-            image={assets.target}
-            error={errors.target}
-            onSelect={handleSelect}
-            onRemove={handleRemove}
-          />
-        </div>
+        <main className="mx-auto w-full max-w-7xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16 lg:px-8 lg:pt-24">
+          <section className="max-w-5xl">
+            <div className="flex items-center gap-3">
+              <span className="size-2 rounded-full bg-accent" aria-hidden="true" />
+              <p className="text-sm font-medium text-accent">Visual reference analysis</p>
+            </div>
+            <h1 className="mt-6 max-w-4xl text-balance font-display text-5xl font-bold leading-[0.98] tracking-[-0.04em] text-accent sm:text-6xl lg:text-[5.5rem]">
+              Every image has a visual language.
+            </h1>
+            <p className="mt-6 max-w-2xl text-lg leading-8 text-ink/80 sm:text-xl sm:leading-9">
+              Discover the colors, light, texture and atmosphere that make an image
+              distinctive.
+            </p>
+          </section>
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-surface-raised px-5 py-4">
-          <p className="min-w-0 text-sm text-muted">{actionStatus}</p>
-          <button
-            type="button"
-            onClick={handleAnalyze}
-            disabled={!assets.reference || analysis.status === 'analyzing'}
-            aria-busy={analysis.status === 'analyzing'}
-            className="shrink-0 rounded-md bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:bg-surface disabled:text-muted disabled:opacity-70"
-          >
-            {analysis.status === 'analyzing'
-              ? 'Analyzing…'
-              : analysis.status === 'error' || analysis.status === 'success'
-                ? 'Analyze again'
-                : 'Analyze style'}
-          </button>
-        </div>
+          <section className="mt-12 overflow-hidden rounded-[2rem] border border-line bg-surface sm:mt-16">
+            <div className="flex flex-col gap-3 border-b border-line px-5 py-5 sm:flex-row sm:items-end sm:justify-between sm:px-8 sm:py-6">
+              <div>
+                <h2 className="font-display text-2xl font-semibold tracking-[-0.03em] text-ink">
+                  Image workspace
+                </h2>
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
+                  Reference drives the analysis. Target is kept for a later editing phase.
+                </p>
+              </div>
+              <p className="text-xs text-muted">JPG, PNG or WEBP</p>
+            </div>
 
-        <div className="mt-5">
-          <ResultsWorkspace state={analysis} hasReference={Boolean(assets.reference)} />
-        </div>
-      </main>
+            <div className="p-3 sm:p-5 lg:p-6">
+              <div className="grid gap-4 lg:grid-cols-12 lg:gap-5">
+                <div className="lg:col-span-7">
+                  <ImageUploadPanel
+                    slot="reference"
+                    title="Reference image"
+                    hint="The aesthetic ReFrame will analyze."
+                    image={assets.reference}
+                    error={errors.reference}
+                    onSelect={handleSelect}
+                    onRemove={handleRemove}
+                  />
+                </div>
+                <div className="lg:col-span-5">
+                  <ImageUploadPanel
+                    slot="target"
+                    title="Target image"
+                    hint="Saved for the later editing phase."
+                    image={assets.target}
+                    error={errors.target}
+                    onSelect={handleSelect}
+                    onRemove={handleRemove}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-5 flex flex-col gap-5 rounded-[1.5rem] border border-line bg-canvas p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                <div className="min-w-0">
+                  <p className="font-display text-xl font-medium leading-7 text-ink">
+                    {actionStatus}
+                  </p>
+                  <p className="mt-1.5 text-sm leading-6 text-muted">
+                    One reference produces a palette, style profile, observations, and three
+                    prompts.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAnalyze}
+                  disabled={!assets.reference || isAnalyzing}
+                  aria-busy={isAnalyzing}
+                  className="inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2.5 rounded-full bg-accent px-7 py-3.5 text-base font-semibold text-accent-ink transition-colors hover:bg-accent-soft disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-muted/60 motion-reduce:transition-none sm:w-auto"
+                >
+                  {isAnalyzing && (
+                    <span
+                      className="size-4 animate-spin rounded-full border-2 border-accent-ink/30 border-t-accent-ink motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>
+                    {isAnalyzing
+                      ? 'Analyzing…'
+                      : analysis.status === 'error' || analysis.status === 'success'
+                        ? 'Analyze again'
+                        : 'Analyze style'}
+                  </span>
+                  {!isAnalyzing && (
+                    <span className="text-xl leading-none" aria-hidden="true">
+                      →
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <div className="mt-8 sm:mt-12">
+            <ResultsWorkspace state={analysis} hasReference={Boolean(assets.reference)} />
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

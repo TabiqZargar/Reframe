@@ -11,15 +11,18 @@ export function ColorPalette({ view }: ColorPaletteProps) {
 
   return (
     <section aria-labelledby={headingId}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Color</p>
-          <h3 id={headingId} className="mt-1 text-base font-semibold text-ink">
-            Dominant palette
+          <p className="text-sm font-medium text-accent">Palette</p>
+          <h3
+            id={headingId}
+            className="mt-2 font-display text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl"
+          >
+            Dominant colors
           </h3>
         </div>
         {!view.isEmpty && (
-          <p className="text-xs text-muted">
+          <p className="rounded-full border border-line px-3 py-1 text-xs text-muted">
             {view.detectedCount > 0
               ? `${view.detectedCount} detected ${
                   view.detectedCount === 1 ? 'color' : 'colors'
@@ -30,51 +33,53 @@ export function ColorPalette({ view }: ColorPaletteProps) {
       </div>
 
       {view.isEmpty ? (
-        <p className="mt-4 border-t border-line pt-4 text-sm text-muted">{view.emptyMessage}</p>
+        <p className="mt-6 rounded-[1.25rem] border border-dashed border-line bg-surface-sunken px-5 py-4 text-sm text-muted">
+          {view.emptyMessage}
+        </p>
       ) : (
-        <ol className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        <ol className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-5">
           {view.colors.map((color) => {
             const copyLabel = getHexCopyLabel(color);
 
             return (
               <li key={`${color.index}-${color.hex ?? 'unknown'}`} className="min-w-0">
                 <div
-                  className={`aspect-[4/3] overflow-hidden rounded-md border ${
-                    color.isKnown ? 'border-line' : 'border-dashed border-line bg-canvas'
+                  className={`aspect-[4/3] overflow-hidden rounded-[1.25rem] border ${
+                    color.isKnown
+                      ? 'border-white/10'
+                      : 'border-dashed border-line bg-surface-sunken'
                   }`}
                   style={color.hex ? { backgroundColor: color.hex } : undefined}
                   aria-hidden="true"
                 >
                   {!color.isKnown && (
                     <div className="flex size-full items-center justify-center">
-                      <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted">
+                      <span className="text-[10px] font-medium tracking-[0.12em] text-muted">
                         No color
                       </span>
                     </div>
                   )}
                 </div>
-                <div className="mt-2 flex items-baseline justify-between gap-2">
-                  <span
-                    className={`font-mono text-xs ${color.isKnown ? 'text-ink' : 'text-muted'}`}
-                  >
-                    {color.displayHex}
-                  </span>
-                  <span className="text-[10px] tracking-[0.14em] text-muted">
-                    {`Color ${String(color.index + 1).padStart(2, '0')}`}
-                  </span>
-                </div>
-                <div className="mt-1 flex items-start justify-between gap-2">
-                  <p className="min-w-0 break-words text-sm leading-snug text-muted">
-                    {color.displayRole}
-                  </p>
+                <div className="mt-3 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span
+                      className={`block font-mono text-base font-semibold ${
+                        color.isKnown ? 'text-ink' : 'text-muted'
+                      }`}
+                    >
+                      {color.displayHex}
+                    </span>
+                    <span className="mt-1 block text-[10px] tracking-[0.12em] text-muted">
+                      {`Color ${String(color.index + 1).padStart(2, '0')}`}
+                    </span>
+                  </div>
                   {color.hex !== null && copyLabel !== null && (
-                    <CopyButton
-                      text={color.hex}
-                      label={copyLabel}
-                      size="compact"
-                    />
+                    <CopyButton text={color.hex} label={copyLabel} size="compact" />
                   )}
                 </div>
+                <p className="mt-2 break-words text-sm leading-snug text-muted">
+                  {color.displayRole}
+                </p>
               </li>
             );
           })}
