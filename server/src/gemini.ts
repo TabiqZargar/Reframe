@@ -90,6 +90,7 @@ const ANALYSIS_PROMPT = [
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  TRUST_PROXY: z.string().trim().optional(),
   GEMINI_API_KEY: z.preprocess(
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z.string().trim().min(1).optional(),

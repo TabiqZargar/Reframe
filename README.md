@@ -158,7 +158,9 @@ ReFrame/
 │   ├── src/
 │   │   ├── index.ts
 │   │   ├── gemini.ts
-│   │   └── gemini.test.ts
+│   │   ├── image.ts
+│   │   ├── shutdown.ts
+│   │   └── *.test.ts
 │   ├── .env.example
 │   └── package.json
 │
@@ -170,8 +172,11 @@ ReFrame/
 │   │   └── *.test.ts
 │   └── package.json
 │
+├── scripts/
+│   └── production-smoke.mjs
 ├── package.json
 ├── package-lock.json
+├── .nvmrc
 └── .gitignore
 ```
 
@@ -179,11 +184,16 @@ ReFrame/
 
 ### Prerequisites
 
-- Node.js and npm.
+- Node.js 24.x LTS. The repository pins `24.21.0` in `.nvmrc` and declares `>=24.0.0 <25.0.0` in `package.json`.
+- npm, which ships with Node.js.
 - A Google Gemini API key from [Google AI Studio](https://aistudio.google.com/).
 - Git.
 
-The repository does not currently pin a specific Node.js version.
+Using nvm:
+
+```bash
+nvm use
+```
 
 ### 1. Clone the repository
 
@@ -217,12 +227,14 @@ Open `server/.env` and configure:
 ```env
 GEMINI_API_KEY=your_gemini_api_key_here
 PORT=3001
+TRUST_PROXY=false
 ```
 
 | Variable | Required | Description |
 |---|---|---|
 | `GEMINI_API_KEY` | For image analysis | Google Gemini API key |
-| `PORT` | No | API port; defaults to `3001` |
+| `PORT` | No | HTTP port; defaults to `3001` |
+| `TRUST_PROXY` | No | Proxy trust mode: `false` (default), `loopback`, or `1` |
 
 Keep your API key private. Do not commit `server/.env` or expose the key in frontend code.
 
@@ -257,9 +269,16 @@ Run these commands from the repository root.
 | `npm test` | Build shared package and run tests |
 | `npm run typecheck` | Typecheck shared, server, and client |
 | `npm run build` | Build shared, server, and client |
-| `npm start` | Build and start the API server |
+| `npm start` | Build all workspaces and start the production server |
+| `npm run smoke:production` | Build and smoke-test the production server |
 
-`npm start` starts the API only. It does not serve the production frontend.
+`npm start` runs `prestart`, which performs a full build before starting the server. The production server serves both the API and the built frontend from `client/dist` on the same origin.
+
+To start already-built artifacts without rebuilding:
+
+```bash
+npm run start --workspace server
+```
 
 Individual workspace commands:
 
@@ -268,6 +287,51 @@ npm run dev --workspace server
 npm run dev --workspace client
 npm run preview --workspace client
 ```
+
+## Production deployment
+
+ReFrame is a single-process, single-origin application. The Node server serves the API and the built client from `client/dist`; no separate static-file host is required.
+
+### Build and start
+
+```bash
+npm ci
+npm start
+```
+
+`npm start` builds all workspaces, then starts `server/dist/index.js`. The server listens on all interfaces by default through Node's `server.listen(PORT)` behavior; place it behind TLS and a reverse proxy if it is exposed outside a trusted network.
+
+The production smoke test builds the real artifacts, starts the built server with a fake analysis key, checks `/api/health`, `/api/ready`, the frontend HTML, hashed JS/CSS assets, the favicon, and the JSON API 404, then sends `SIGTERM` and requires a clean exit:
+
+```bash
+npm run smoke:production
+```
+
+If the client build is missing, the server returns a clear error instead of silently serving an incomplete frontend.
+
+### Proxy and client IP configuration
+
+Analysis rate limiting is keyed by Express `req.ip`. Proxy trust is disabled by default (`TRUST_PROXY=false` or unset), which is correct when clients connect directly to Node.
+
+Supported values:
+
+| Value | Use when |
+|---|---|
+| `false` or unset | Clients connect directly to ReFrame. Forwarded headers are ignored. |
+| `loopback` | A reverse proxy on the same host connects to ReFrame over loopback. |
+| `1` | Exactly one trusted proxy hop sits in front of ReFrame. |
+
+Do not use permissive values such as `true`, `*`, or arbitrary CIDR ranges. They are rejected at startup. Enabling proxy trust while clients can also reach Node directly lets them spoof their address and bypass IP-based limits. Bind the server to loopback or a private interface, or firewall direct access, before trusting forwarded headers. Ensure the proxy overwrites client-supplied `X-Forwarded-For` values.
+
+The in-memory limiter is process-local. Run one server instance unless a shared limiter store is added; multiple instances do not share rate-limit counters.
+
+### Health checks and shutdown
+
+- `GET /api/health` is a liveness check and does not require Gemini configuration.
+- `GET /api/ready` returns `503` until `GEMINI_API_KEY` is configured; it checks configuration only, not Gemini reachability.
+- On `SIGTERM` or `SIGINT`, the server stops accepting connections, drains in-flight requests for up to 10 seconds, then closes remaining connections. A final 15-second deadline forces exit with code `1` if graceful close stalls. Successful shutdown exits with code `0`.
+
+Configure the process manager or platform to send `SIGTERM` and allow at least 20 seconds before a forced kill. In a load-balanced deployment, stop routing new traffic to the instance before or at the same time as `SIGTERM` (for example, with endpoint removal plus a short `preStop` delay). ReFrame closes its listener immediately on the signal, and `/api/ready` reflects Gemini configuration rather than a draining state.
 
 ## API
 
@@ -278,6 +342,34 @@ GET /api/health
 ```
 
 Checks whether the API server is running.
+
+### Readiness check
+
+```http
+GET /api/ready
+```
+
+Reports whether the API is configured to analyze images. A configured `GEMINI_API_KEY` returns HTTP `200`:
+
+```json
+{
+  "ok": true,
+  "status": "ready",
+  "service": "reframe"
+}
+```
+
+A missing or blank key returns HTTP `503`:
+
+```json
+{
+  "ok": false,
+  "status": "not_ready",
+  "service": "reframe"
+}
+```
+
+Readiness does not call Gemini or consume analysis rate-limit or concurrency capacity.
 
 ### Analyze image style
 
@@ -372,7 +464,7 @@ The HTTP server also sets explicit transport timeouts: `requestTimeout` is 60 se
 
 The rate limiter uses an in-memory store. Its counters are local to one server process, reset when that process restarts, and are not shared between multiple instances. A multi-instance deployment needs a shared store such as Redis for consistent enforcement.
 
-ReFrame does not set Express `trust proxy`. If the server is placed behind a reverse proxy without trusted-proxy configuration, Express may see the proxy address rather than the client address, causing clients to share one rate-limit bucket. Configure `trust proxy` only after verifying the actual proxy topology. Never enable permissive forwarding trust, because clients could spoof `X-Forwarded-For` and bypass IP-based limits.
+Express `trust proxy` is disabled by default. If a reverse proxy is used, set `TRUST_PROXY` to the narrowest supported mode after verifying the topology; see [Proxy and client IP configuration](#proxy-and-client-ip-configuration). Never enable permissive forwarding trust, because clients could spoof `X-Forwarded-For` and bypass IP-based limits.
 
 ## Testing
 
@@ -394,7 +486,13 @@ Verify production builds:
 npm run build
 ```
 
-The test suite covers shared schemas and prompt generation, backend validation and diagnostics, client presentation logic, prompt navigation helpers, and clipboard/copy-feedback utilities.
+Run the production smoke test against built artifacts:
+
+```bash
+npm run smoke:production
+```
+
+The test suite covers shared schemas and prompt generation, backend validation and diagnostics, image validation and sanitization, analysis admission control, request-size and timeout handling, graceful shutdown, proxy trust, client presentation logic, prompt navigation helpers, and clipboard/copy-feedback utilities.
 
 Component-level browser behavior, broader browser/E2E testing, and screen-reader verification remain outstanding.
 
@@ -402,15 +500,15 @@ Component-level browser behavior, broader browser/E2E testing, and screen-reader
 
 - Analysis depends on Google Gemini API availability and configuration.
 - The Gemini model identifier is currently hardcoded in `server/src/gemini.ts`.
-- The client has a 2 MB image limit.
+- The client and server have a 2 MB encoded-image limit; the server also limits images to 8192 pixels per side and 20 megapixels.
 - There is no database or persistent analysis history.
 - Authentication is not implemented.
 - Rate limiting is in-memory and process-local; it is not shared across multiple server instances.
+- Proxy trust is limited to direct access, a loopback reverse proxy, or one trusted hop; broader topologies are not supported.
+- Request, header, keep-alive, and analysis-body timeouts are fixed constants rather than environment-configurable values.
 - Content Security Policy is not enabled yet.
 - There is no automatic retry or queue for failed Gemini requests.
-- No CORS middleware is configured; development relies on the Vite proxy.
-- Production requires appropriate same-origin API routing or a reverse proxy.
-- `npm start` does not serve the production frontend.
+- No CORS middleware is configured; development relies on the Vite proxy, and production expects same-origin serving.
 - Browser interaction and screen-reader QA remain to be completed.
 - No screenshots, live demo, or demo video are currently included.
 
@@ -420,10 +518,10 @@ The following are planned areas of work, not currently implemented features.
 
 - [ ] Complete browser QA and accessibility review.
 - [ ] Add component-level and browser interaction tests.
-- [ ] Decide and document a production deployment architecture.
+- [x] Decide and document a production deployment architecture.
 - [ ] Add a shared rate-limit store and verify proxy/client-IP handling for multi-instance deployment.
 - [ ] Roll out a tested Content Security Policy, starting in report-only mode.
-- [ ] Document image handling and privacy expectations in greater detail.
+- [x] Document image handling and privacy expectations in greater detail.
 - [ ] Explore target-image style transfer and edited-image export.
 - [ ] Consider analysis history and persistence after the core workflow is stable.
 

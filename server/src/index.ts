@@ -7,17 +7,21 @@ import type { Server } from 'node:http';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeStyle, env, GEMINI_MODEL } from './gemini.js';
+import { installGracefulShutdown } from './shutdown.js';
 
 export interface AnalysisRateLimitOptions {
   windowMs?: number;
   limit?: number;
 }
 
+export type TrustProxySetting = false | 1 | 'loopback';
+
 export interface CreateAppOptions {
   clientDistDir?: string;
   analysisRateLimit?: AnalysisRateLimitOptions;
   analysisBodyTimeoutMs?: number;
   maxConcurrentAnalyses?: number;
+  trustProxy?: TrustProxySetting;
 }
 
 export interface ServerTimeoutOptions {
@@ -27,6 +31,26 @@ export interface ServerTimeoutOptions {
 }
 
 const DEFAULT_MAX_CONCURRENT_ANALYSES = 4;
+
+export function resolveTrustProxy(value: string | undefined): TrustProxySetting {
+  const normalized = value?.trim().toLowerCase();
+
+  if (!normalized || normalized === 'false' || normalized === '0') {
+    return false;
+  }
+
+  if (normalized === 'loopback') {
+    return 'loopback';
+  }
+
+  if (normalized === '1') {
+    return 1;
+  }
+
+  throw new RangeError(
+    'TRUST_PROXY must be unset, "false", "loopback", or "1"',
+  );
+}
 
 function resolvePositiveInteger(
   value: number | undefined,
@@ -207,7 +231,9 @@ export function createApp(options: CreateAppOptions = {}) {
   const clientIndexPath = join(clientDistDir, 'index.html');
   const hasFrontendBuild = existsSync(clientIndexPath);
   const analysisRateLimit = options.analysisRateLimit ?? {};
+  const trustProxy = options.trustProxy ?? resolveTrustProxy(env.TRUST_PROXY);
   const app = express();
+  app.set('trust proxy', trustProxy);
   const analysisLimiter = rateLimit({
     validate: {
       xForwardedForHeader: false,
@@ -281,6 +307,15 @@ export function createApp(options: CreateAppOptions = {}) {
       uptime: Number(process.uptime().toFixed(2)),
       timestamp: new Date().toISOString(),
     });
+  });
+
+  app.get('/api/ready', (_request, response) => {
+    if (env.GEMINI_API_KEY && env.GEMINI_API_KEY.trim().length > 0) {
+      response.json({ ok: true, status: 'ready', service: 'reframe' });
+      return;
+    }
+
+    response.status(503).json({ ok: false, status: 'not_ready', service: 'reframe' });
   });
 
   app.post('/api/analyze-style', analysisLimiter, parseAnalysisBody, async (request, response, next) => {
@@ -417,7 +452,9 @@ const isEntryPoint =
   process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isEntryPoint) {
-  app.listen(PORT, () => {
-    console.log(`ReFrame ready on http://localhost:${PORT}`);
+  const server = app.listen(PORT, () => {
+    console.log(`ReFrame listening on port ${PORT}`);
   });
+  configureServerTimeouts(server);
+  installGracefulShutdown(server);
 }
