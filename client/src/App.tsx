@@ -1,5 +1,4 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { BrandHeader } from './components/BrandHeader';
 import { ImageUploadPanel } from './components/ImageUploadPanel';
 import { ResultsWorkspace } from './components/ResultsWorkspace';
 import {
@@ -167,9 +166,7 @@ export default function App() {
       <div className="grain-overlay" aria-hidden="true" />
 
       <div className="relative z-10">
-        <BrandHeader />
-
-        <main className="mx-auto w-full max-w-7xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16 lg:px-8 lg:pt-24">
+        <main className="mx-auto w-full max-w-7xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12 lg:px-8 lg:pt-16">
           <section className="max-w-5xl">
             <div className="flex items-center gap-3">
               <span className="size-2 rounded-full bg-accent" aria-hidden="true" />
