@@ -32,6 +32,7 @@ const ERROR_MESSAGES = new Map<string, string>([
   ['invalid_image', 'That image could not be read. Try another image.'],
   ['unsupported_image_type', 'Use a JPG, PNG, or WEBP image.'],
   ['image_too_large', 'Keep images under 2 MB.'],
+  ['image_dimensions_too_large', 'Use a smaller image. The maximum is 20 megapixels and 8192 pixels per side.'],
   ['gemini_key_not_configured', 'Analysis is not configured yet. Try again later.'],
   ['gemini_authentication_failed', 'Analysis could not start. Try again later.'],
   ['gemini_rate_limited', 'Analysis is busy right now. Try again shortly.'],

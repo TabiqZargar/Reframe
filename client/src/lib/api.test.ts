@@ -84,6 +84,24 @@ test('maps known API error codes to sanitized messages', async () => {
   );
 });
 
+test('maps image dimension errors to a clear size message', async () => {
+  const fetchImpl: typeof fetch = async () =>
+    jsonResponse({ ok: false, error: 'image_dimensions_too_large' }, 413);
+
+  await assert.rejects(
+    analyzeStyleImage(image, { fetchImpl }),
+    (error: unknown) => {
+      assert.ok(error instanceof AnalyzeStyleApiError);
+      assert.equal(error.code, 'image_dimensions_too_large');
+      assert.equal(
+        error.message,
+        'Use a smaller image. The maximum is 20 megapixels and 8192 pixels per side.',
+      );
+      return true;
+    },
+  );
+});
+
 test('maps inherited property names and unknown codes to a generic safe message', async () => {
   for (const code of ['toString', 'constructor', '__proto__', 'unknown_code']) {
     const fetchImpl: typeof fetch = async () =>

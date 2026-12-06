@@ -8,28 +8,19 @@ import {
 } from '@reframe/shared';
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { ImageValidationError, MAX_DATA_URL_CHARS, sanitizeImageDataUrl } from './image.js';
 
 dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)) });
 
 export const GEMINI_MODEL = 'gemini-3.1-flash-lite';
 
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
-const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
-const MAX_DATA_URL_CHARS = 3 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 45_000;
 const MAX_OUTPUT_TOKENS = 2048;
 const MAX_DIAGNOSTIC_STATUS_LENGTH = 80;
 const MAX_DIAGNOSTIC_MESSAGE_LENGTH = 200;
 const MAX_VALIDATION_ISSUES = 8;
 const MAX_VALIDATION_PATH_SEGMENTS = 6;
-const SUPPORTED_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-]);
-
 const VALIDATION_PATH_SEGMENTS = new Set([
   'colors',
   'grading',
@@ -371,29 +362,6 @@ export function mapGeminiDtoToStyleProfile(input: unknown): StyleProfile {
   return profile.data;
 }
 
-function decodeImage(dataUrl: string): { mimeType: string; data: string } {
-  const match = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
-  if (!match) {
-    throw new GeminiAnalysisError(400, 'invalid_image');
-  }
-
-  const mimeType = match[1];
-  const data = match[2];
-  if (!SUPPORTED_MIME_TYPES.has(mimeType)) {
-    throw new GeminiAnalysisError(400, 'unsupported_image_type');
-  }
-
-  const bytes = Buffer.from(data, 'base64');
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) {
-    throw new GeminiAnalysisError(413, 'image_too_large');
-  }
-  if (bytes.toString('base64') !== data) {
-    throw new GeminiAnalysisError(400, 'invalid_image');
-  }
-
-  return { mimeType, data };
-}
-
 function providerError(status: number, diagnostic?: ProviderDiagnostic): GeminiAnalysisError {
   if (status === 400) {
     return new GeminiAnalysisError(502, 'gemini_rejected_request', diagnostic);
@@ -534,7 +502,15 @@ export async function analyzeStyle(
       return cancelled();
     }
 
-    const image = decodeImage(parsed.data.image);
+    let image;
+    try {
+      image = await sanitizeImageDataUrl(parsed.data.image, { signal });
+    } catch (error) {
+      if (error instanceof ImageValidationError) {
+        throw new GeminiAnalysisError(error.status, error.code);
+      }
+      throw error;
+    }
 
     if (signal?.aborted) {
       return cancelled();

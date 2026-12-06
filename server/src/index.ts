@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { existsSync } from 'node:fs';
+import type { Server } from 'node:http';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeStyle, env, GEMINI_MODEL } from './gemini.js';
@@ -15,24 +16,113 @@ export interface AnalysisRateLimitOptions {
 export interface CreateAppOptions {
   clientDistDir?: string;
   analysisRateLimit?: AnalysisRateLimitOptions;
+  analysisBodyTimeoutMs?: number;
   maxConcurrentAnalyses?: number;
+}
+
+export interface ServerTimeoutOptions {
+  requestTimeoutMs?: number;
+  headersTimeoutMs?: number;
+  keepAliveTimeoutMs?: number;
 }
 
 const DEFAULT_MAX_CONCURRENT_ANALYSES = 4;
 
-function resolveMaxConcurrentAnalyses(value: number | undefined): number {
-  const maxConcurrentAnalyses =
-    value === undefined ? DEFAULT_MAX_CONCURRENT_ANALYSES : value;
+function resolvePositiveInteger(
+  value: number | undefined,
+  fallback: number,
+  name: string,
+): number {
+  const resolved = value === undefined ? fallback : value;
 
-  if (!Number.isInteger(maxConcurrentAnalyses) || maxConcurrentAnalyses < 1) {
-    throw new RangeError('maxConcurrentAnalyses must be a positive integer');
+  if (!Number.isInteger(resolved) || resolved < 1) {
+    throw new RangeError(`${name} must be a positive integer`);
   }
 
-  return maxConcurrentAnalyses;
+  return resolved;
+}
+
+function resolveMaxConcurrentAnalyses(value: number | undefined): number {
+  return resolvePositiveInteger(
+    value,
+    DEFAULT_MAX_CONCURRENT_ANALYSES,
+    'maxConcurrentAnalyses',
+  );
 }
 
 const DEFAULT_ANALYSIS_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const DEFAULT_ANALYSIS_RATE_LIMIT_MAX = 20;
+const DEFAULT_ANALYSIS_BODY_TIMEOUT_MS = 30_000;
+export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+export const DEFAULT_HEADERS_TIMEOUT_MS = 15_000;
+export const DEFAULT_KEEP_ALIVE_TIMEOUT_MS = 5_000;
+
+export function configureServerTimeouts(
+  server: Server,
+  options: ServerTimeoutOptions = {},
+): Server {
+  const requestTimeoutMs = resolvePositiveInteger(
+    options.requestTimeoutMs,
+    DEFAULT_REQUEST_TIMEOUT_MS,
+    'requestTimeoutMs',
+  );
+  const headersTimeoutMs = resolvePositiveInteger(
+    options.headersTimeoutMs,
+    DEFAULT_HEADERS_TIMEOUT_MS,
+    'headersTimeoutMs',
+  );
+  const keepAliveTimeoutMs = resolvePositiveInteger(
+    options.keepAliveTimeoutMs,
+    DEFAULT_KEEP_ALIVE_TIMEOUT_MS,
+    'keepAliveTimeoutMs',
+  );
+
+  if (headersTimeoutMs > requestTimeoutMs) {
+    throw new RangeError('headersTimeoutMs must not exceed requestTimeoutMs');
+  }
+
+  server.requestTimeout = requestTimeoutMs;
+  server.headersTimeout = headersTimeoutMs;
+  server.keepAliveTimeout = keepAliveTimeoutMs;
+
+  return server;
+}
+
+function readHttpStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+
+  const status = (error as { status?: unknown }).status;
+  if (typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599) {
+    return status;
+  }
+
+  const statusCode = (error as { statusCode?: unknown }).statusCode;
+  if (
+    typeof statusCode === 'number' &&
+    Number.isInteger(statusCode) &&
+    statusCode >= 400 &&
+    statusCode <= 599
+  ) {
+    return statusCode;
+  }
+
+  return undefined;
+}
+
+function errorCodeForStatus(status: number): string {
+  if (status === 413) {
+    return 'image_too_large';
+  }
+  if (status === 408) {
+    return 'request_timeout';
+  }
+  if (status === 404) {
+    return 'not_found';
+  }
+  return 'invalid_request';
+}
 
 export const DEFAULT_CLIENT_DIST_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -88,6 +178,11 @@ export function createApp(options: CreateAppOptions = {}) {
   const maxConcurrentAnalyses = resolveMaxConcurrentAnalyses(
     options.maxConcurrentAnalyses,
   );
+  const analysisBodyTimeoutMs = resolvePositiveInteger(
+    options.analysisBodyTimeoutMs,
+    DEFAULT_ANALYSIS_BODY_TIMEOUT_MS,
+    'analysisBodyTimeoutMs',
+  );
   let activeAnalyses = 0;
 
   const tryAcquireAnalysisPermit = (): (() => void) | null => {
@@ -114,6 +209,10 @@ export function createApp(options: CreateAppOptions = {}) {
   const analysisRateLimit = options.analysisRateLimit ?? {};
   const app = express();
   const analysisLimiter = rateLimit({
+    validate: {
+      xForwardedForHeader: false,
+      forwardedHeader: false,
+    },
     windowMs: analysisRateLimit.windowMs ?? DEFAULT_ANALYSIS_RATE_LIMIT_WINDOW_MS,
     limit: analysisRateLimit.limit ?? DEFAULT_ANALYSIS_RATE_LIMIT_MAX,
     standardHeaders: 'draft-7',
@@ -123,9 +222,57 @@ export function createApp(options: CreateAppOptions = {}) {
       response.status(429).json(body);
     },
   });
+  const jsonBodyParser = express.json({ limit: '4mb' });
+  const parseAnalysisBody = (
+    request: Request,
+    response: Response,
+    next: NextFunction,
+  ) => {
+    if (request.complete) {
+      jsonBodyParser(request, response, next);
+      return;
+    }
+
+    let timedOut = false;
+    let timer: NodeJS.Timeout | undefined;
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      response.off('finish', cleanup);
+      response.off('close', cleanup);
+    };
+
+    response.once('finish', cleanup);
+    response.once('close', cleanup);
+
+    timer = setTimeout(() => {
+      timedOut = true;
+      cleanup();
+
+      if (response.headersSent || response.writableEnded || response.destroyed) {
+        return;
+      }
+
+      const body: AnalysisErrorResponse = { ok: false, error: 'request_timeout' };
+      response.status(408).json(body);
+      response.once('finish', () => request.destroy());
+    }, analysisBodyTimeoutMs);
+    timer.unref();
+
+    jsonBodyParser(request, response, (error) => {
+      cleanup();
+
+      if (timedOut || response.destroyed) {
+        return;
+      }
+
+      next(error);
+    });
+  };
 
   app.use(helmet({ contentSecurityPolicy: false }));
-  app.use(express.json({ limit: '4mb' }));
 
   app.get('/api/health', (_request, response) => {
     response.json({
@@ -136,7 +283,7 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   });
 
-  app.post('/api/analyze-style', analysisLimiter, async (request, response, next) => {
+  app.post('/api/analyze-style', analysisLimiter, parseAnalysisBody, async (request, response, next) => {
     const controller = new AbortController();
     const onClose = () => {
       if (!response.writableFinished) {
@@ -201,6 +348,8 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   });
 
+  app.use(jsonBodyParser);
+
   app.use('/api', (_request, response) => {
     const body: AnalysisErrorResponse = { ok: false, error: 'not_found' };
     response.status(404).json(body);
@@ -238,17 +387,25 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   }
 
-  app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
-    const status =
-      typeof error === 'object' && error !== null && 'status' in error && error.status === 413
-        ? 413
-        : 400;
+  app.use((error: unknown, _request: Request, response: Response, next: NextFunction) => {
+    if (response.headersSent) {
+      next(error);
+      return;
+    }
 
-    const body: AnalysisErrorResponse = {
-      ok: false,
-      error: status === 413 ? 'image_too_large' : 'invalid_request',
-    };
-    response.status(status).json(body);
+    const status = readHttpStatus(error);
+
+    if (status !== undefined && status >= 400 && status <= 499) {
+      const body: AnalysisErrorResponse = { ok: false, error: errorCodeForStatus(status) };
+      response.status(status).json(body);
+      return;
+    }
+
+    const errorName = error instanceof Error ? error.name : 'UnknownError';
+    console.error(`Unexpected request error (${errorName})`);
+
+    const body: AnalysisErrorResponse = { ok: false, error: 'internal_error' };
+    response.status(500).json(body);
   });
 
   return app;

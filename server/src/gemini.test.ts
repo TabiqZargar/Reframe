@@ -3,6 +3,7 @@ process.env['GEMINI_API_KEY'] = 'test-key';
 import assert from 'node:assert/strict';
 import test, { after, beforeEach } from 'node:test';
 import { generatePrompts, type StyleProfile } from '@reframe/shared';
+import sharp from 'sharp';
 import { sampleProfile, unknownProfile } from '../../shared/src/test-fixture.js';
 import type { GeminiProfileDto } from './gemini.js';
 
@@ -202,6 +203,61 @@ test('returns a validated profile and uses structured JSON generation', async ()
   assert.deepEqual(body.generationConfig.responseFormat.text.schema, RESPONSE_JSON_SCHEMA);
   assert.match(body.contents[0]?.parts[0]?.text ?? '', /visual treatment only/);
   assert.match(body.contents[0]?.parts[0]?.text ?? '', /reference composition information only/);
+});
+
+test('sends sanitized image bytes to Gemini instead of the uploaded data URL', async () => {
+  const original = await sharp({
+    create: {
+      width: 4,
+      height: 3,
+      channels: 3,
+      background: '#cc3300',
+    },
+  })
+    .jpeg()
+    .withExif({
+      IFD0: {
+        Make: 'SyntheticCamera',
+        Model: 'SyntheticModel',
+        DateTime: '2024:01:02 03:04:05',
+      },
+      IFD3: {
+        GPSLatitudeRef: 'N',
+        GPSLatitude: '37/1 46/1 30/1',
+        GPSLongitudeRef: 'W',
+        GPSLongitude: '122/1 25/1 10/1',
+      },
+    })
+    .withMetadata({ orientation: 6 })
+    .toBuffer();
+  const uploadedDataUrl = `data:image/jpeg;base64,${original.toString('base64')}`;
+  nextResponse = dtoResponse(sampleProfile);
+
+  const result = await analyzeStyle({ image: uploadedDataUrl });
+
+  assert.equal(result.ok, true);
+  const body = JSON.parse(String(calls[0]?.init?.body)) as {
+    contents: {
+      parts: [
+        { text?: string },
+        { inline_data?: { mime_type?: string; data?: string } },
+      ];
+    }[];
+  };
+  const inlineData = body.contents[0]?.parts[1]?.inline_data;
+  assert.ok(inlineData);
+  assert.equal(inlineData.mime_type, 'image/jpeg');
+  assert.notEqual(inlineData.data, original.toString('base64'));
+  assert.doesNotMatch(String(calls[0]?.init?.body), /SyntheticCamera|SyntheticModel/);
+
+  const sent = Buffer.from(String(inlineData.data), 'base64');
+  const metadata = await sharp(sent).metadata();
+  assert.equal(metadata.format, 'jpeg');
+  assert.equal(metadata.width, 3);
+  assert.equal(metadata.height, 4);
+  assert.equal(metadata.orientation, undefined);
+  assert.equal(metadata.exif, undefined);
+  assert.ok(!sent.includes(Buffer.from('SyntheticCamera')));
 });
 
 test('sends a prompt contract that keeps unknown out of observation enums', async () => {

@@ -604,21 +604,24 @@ test('releases the analysis slot after an unexpected handler error', async () =>
 
     await withTestServer(app, async (context) => {
       const originalWarn = console.warn;
+      const originalError = console.error;
       console.warn = () => {
         throw new Error('synthetic diagnostic failure');
       };
+      console.error = () => {};
 
       try {
         const first = await postAnalysis(context.port);
-        assert.equal(first.status, 400);
+        assert.equal(first.status, 500);
         assert.deepEqual(JSON.parse(first.body), {
           ok: false,
-          error: 'invalid_request',
+          error: 'internal_error',
         });
 
         await context.waitForCleanup();
       } finally {
         console.warn = originalWarn;
+        console.error = originalError;
       }
 
       const second = await postAnalysis(context.port);

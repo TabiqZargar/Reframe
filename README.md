@@ -320,21 +320,25 @@ The API validates incoming images and uses sanitized error responses rather than
 
 ## Image handling
 
-The current client accepts:
+The client and server accept:
 
 - JPEG
 - PNG
-- WEBP
+- WebP
 
-The client enforces a 2 MB image limit.
+The client rejects empty files and files larger than 2 MB before upload. The server independently enforces the same 2 MB encoded-image limit and also rejects unsupported or mismatched content.
 
-The server independently validates the image payload and size. It also recognizes HEIC and HEIF MIME types, although the current client upload interface does not expose those formats.
+The server does not trust the declared data-URL MIME type. It checks the file signature, decodes the image with Sharp, verifies that the detected format matches the declared type, and rejects corrupt, truncated, mismatched, or unsupported images. The current Sharp/libvips build exposes HEIF input as AVIF only, and the upload interface has never offered HEIC/HEIF, so those MIME types are rejected rather than accepted without reliable content validation.
 
-The Express JSON body limit is 4 MB. This is a request-body limit, not the application's image-size allowance.
+The server limits images to 8192 pixels per side and 20,000,000 decoded pixels. Images that exceed either limit receive HTTP `413` with error code `image_dimensions_too_large`. The Express JSON body limit is 4 MB; this is a request-body limit, not the application image allowance.
 
-Reference images are converted into data URLs by the client and sent to the backend for Gemini analysis.
+Accepted images are re-encoded in memory before analysis. The sanitized image is auto-oriented from its EXIF orientation and written as JPEG, PNG, or WebP. EXIF (including GPS, timestamps, and camera/device fields), XMP, IPTC, and orientation metadata are removed; the ICC color profile is retained to avoid color shifts. The sanitized bytes, not the uploaded original, are sent to Gemini. Re-encoding uses JPEG/WebP quality 90 and lossless PNG compression without cropping or resizing.
 
-**Privacy note:** Images are not processed entirely on the user's device. Reference images are transmitted to the ReFrame server and sent to Google Gemini for analysis. The target image, when selected, remains local and is not uploaded or used for analysis or editing.
+Sharp processing has a 15-second timeout. Image bytes and metadata are not written to disk, logged, or stored by ReFrame.
+
+Reference images are converted into data URLs by the client and sent to the backend for analysis. The target image, when selected, remains local and is not uploaded or used for analysis or editing.
+
+**Privacy note:** Images are not processed entirely on the user's device. Reference images are transmitted to the ReFrame server, sanitized in memory, and sent to Google Gemini for analysis. The target image, when selected, remains local and is not uploaded or used for analysis or editing.
 
 Review the applicable Google service data-handling terms before using sensitive images. ReFrame does not currently provide its own account-based storage or analysis-history feature.
 
@@ -353,7 +357,18 @@ Content Security Policy (CSP) is intentionally disabled for now. A restrictive p
 }
 ```
 
-The limiter sends standard `RateLimit` and `Retry-After` headers. Health checks and static frontend assets do not count against the analysis limit.
+The limiter sends standard `RateLimit` and `Retry-After` headers. Health checks and static frontend assets do not count against the analysis limit. Analysis requests are rate-limited before their JSON bodies are parsed, so rejected requests do not incur body-parsing work.
+
+Analysis bodies must be fully received within 30 seconds. A slow or incomplete body receives HTTP `408` with the standard error shape:
+
+```json
+{
+  "ok": false,
+  "error": "request_timeout"
+}
+```
+
+The HTTP server also sets explicit transport timeouts: `requestTimeout` is 60 seconds, `headersTimeout` is 15 seconds, and `keepAliveTimeout` is 5 seconds. The request timeout bounds receipt of an entire request, the headers timeout bounds receipt of request headers, and the keep-alive timeout bounds idle persistent connections. These values are defense-in-depth against slow-client abuse while allowing a 4 MB image to upload over a slow connection. Gemini requests have their own separate 45-second timeout. If `createApp` is embedded in another HTTP server, call `configureServerTimeouts` on that server to apply the same limits.
 
 The rate limiter uses an in-memory store. Its counters are local to one server process, reset when that process restarts, and are not shared between multiple instances. A multi-instance deployment needs a shared store such as Redis for consistent enforcement.
 
