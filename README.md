@@ -325,6 +325,25 @@ Do not use permissive values such as `true`, `*`, or arbitrary CIDR ranges. They
 
 The in-memory limiter is process-local. Run one server instance unless a shared limiter store is added; multiple instances do not share rate-limit counters.
 
+### Vercel Services (Beta)
+
+The repository includes `vercel.json` for one Vercel project with two Services:
+
+- `web` builds `client/` and serves the Vite output from `client/dist`.
+- `api` builds `server/` and runs `server/src/index.ts` as the Express Function.
+
+Top-level rewrites send `/api` and `/api/*` to the API Service and every other path to the web Service. Vercel passes the original `/api/...` path to the API Service. The web Service rewrites unknown paths to `/index.html` for SPA deep links.
+
+Set these values in the Vercel project:
+
+- `GEMINI_API_KEY` as a server-side environment variable. Never expose it through a `VITE_` variable.
+- `TRUST_PROXY=1` only after verifying the forwarded client-IP chain in a protected preview deployment.
+- Do not set `PORT`; the Vercel Function runtime supplies the request handling environment.
+
+The API Function is configured for a 120-second maximum duration and 1024 MB memory. The application's body, Sharp, and Gemini timeouts are unchanged. Local `npm start` continues to create a standalone listener; importing the app for a Function does not start one.
+
+Services are currently Beta. The local build does not prove that Sharp's Linux x64 native binaries are present in the deployed Function bundle; verify that in a preview deployment before relying on image analysis.
+
 ### Health checks and shutdown
 
 - `GET /api/health` is a liveness check and does not require Gemini configuration.
@@ -332,6 +351,8 @@ The in-memory limiter is process-local. Run one server instance unless a shared 
 - On `SIGTERM` or `SIGINT`, the server stops accepting connections, drains in-flight requests for up to 10 seconds, then closes remaining connections. A final 15-second deadline forces exit with code `1` if graceful close stalls. Successful shutdown exits with code `0`.
 
 Configure the process manager or platform to send `SIGTERM` and allow at least 20 seconds before a forced kill. In a load-balanced deployment, stop routing new traffic to the instance before or at the same time as `SIGTERM` (for example, with endpoint removal plus a short `preStop` delay). ReFrame closes its listener immediately on the signal, and `/api/ready` reflects Gemini configuration rather than a draining state.
+
+A Vercel Services manifest is included for the two-service deployment described above; the commands above also work on a generic Node host or container.
 
 ## API
 

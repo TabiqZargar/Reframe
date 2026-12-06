@@ -447,6 +447,7 @@ export function createApp(options: CreateAppOptions = {}) {
 }
 
 export const app = createApp();
+export default app;
 
 const isEntryPoint =
   process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": "client",
+      "framework": "vite",
+      "installCommand": "cd .. && npm ci",
+      "buildCommand": "cd .. && npm run build --workspace @reframe/shared && npm run build --workspace reframe-client",
+      "outputDirectory": "dist",
+      "rewrites": [
+        {
+          "source": "/(.*)",
+          "destination": "/index.html"
+        }
+      ]
+    },
+    "api": {
+      "root": "server",
+      "framework": "express",
+      "entrypoint": "src/index.ts",
+      "installCommand": "cd .. && npm ci",
+      "buildCommand": "cd .. && npm run build --workspace @reframe/shared && npm run build --workspace reframe-server",
+      "functions": {
+        "src/index.ts": {
+          "maxDuration": 120,
+          "memory": 1024
+        }
+      }
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "web"
+      }
+    }
+  ]
+}
