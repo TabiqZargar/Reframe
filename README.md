@@ -334,7 +334,7 @@ The repository includes `vercel.json` for one Vercel project with two Services:
 
 Top-level rewrites send `/api` and `/api/*` to the API Service and every other path to the web Service. Vercel passes the original `/api/...` path to the API Service. The web Service rewrites unknown paths to `/index.html` for SPA deep links.
 
-Import the repository at its root and leave the Vercel project Root Directory unset (the repository root). Setting the Root Directory to `client` or `server` bypasses the root `vercel.json` and deploys that directory as an independent project instead of the two-Service project. Use Vercel CLI `68.6.0` or newer for local development and CLI deployments; older `54.x` releases reject service-targeted rewrite destinations and can make the monorepo look like separate deployable directories. `npx vercel@latest dev --local` should report both `web [Vite]` and `api [Express]`.
+Import the repository at its root and set the Vercel project Root Directory to `./` (the repository root). Selecting `client/` or `server/` bypasses the root `vercel.json` and deploys that directory as an independent project instead of the two-Service project. Use Vercel CLI `68.6.0` or newer for local development and CLI deployments; older `54.x` releases reject service-targeted rewrite destinations and can make the monorepo look like separate deployable directories. `npx vercel@latest dev --local` should report both `web [Vite]` and `api [Express]`.
 
 Set these values in the Vercel project:
 
