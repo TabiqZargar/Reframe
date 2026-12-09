@@ -325,6 +325,32 @@ Do not use permissive values such as `true`, `*`, or arbitrary CIDR ranges. They
 
 The in-memory limiter is process-local. Run one server instance unless a shared limiter store is added; multiple instances do not share rate-limit counters.
 
+### Vercel Deployment Checklist
+
+Use Vercel CLI `68.6.0` or newer, then complete these steps before sharing a preview:
+
+- [ ] Import the GitHub repository `TabiqZargar/Reframe`.
+- [ ] Set the Vercel Root Directory to `./`; do not select `client/` or `server/`.
+- [ ] Confirm the project has two services: `web` (Vite frontend) and `api` (Express backend).
+- [ ] Configure `GEMINI_API_KEY` as a server-only environment variable; never expose it through a `VITE_` variable.
+- [ ] Enable Vercel Deployment Protection for private personal use.
+- [ ] Verify `/api/health` and `/api/ready` in the preview.
+- [ ] Test actual image analysis and Sharp processing in the deployed preview.
+
+See [Vercel Services (Beta)](#vercel-services-beta) below for configuration details.
+
+#### Current deployment status
+
+As of December 9, 2026:
+
+- Vercel CLI configuration validation succeeded.
+- Both services are detected locally.
+- Sharp's Linux native dependencies were found in the repository-root trace.
+- Cloud deployment has not yet been verified.
+- Vercel CLI authentication is required before preview deployment.
+
+No preview deployment or Vercel runtime test has been completed.
+
 ### Vercel Services (Beta)
 
 The repository includes `vercel.json` for one Vercel project with two Services:
