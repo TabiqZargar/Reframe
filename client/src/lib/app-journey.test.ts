@@ -329,7 +329,7 @@ test('App user journeys', async (t) => {
       });
       await waitFor(() =>
         assert.equal(
-          buttonByLabel('Copy Image Editing prompt').textContent?.trim(),
+          buttonByLabel('Copied Image Editing prompt').textContent?.trim(),
           'Copied',
         ),
       );
@@ -345,8 +345,24 @@ test('App user journeys', async (t) => {
     const app = await mountApp();
 
     try {
+      const headings = [...document.querySelectorAll('h1, h2, h3')].map((node) =>
+        node.textContent?.replace(/\s+/g, ' ').trim(),
+      );
+      assert.deepEqual(headings.slice(0, 4), [
+        'Every image has a visual language.',
+        'Image workspace',
+        'Reference image',
+        'Target image',
+      ]);
+
       await selectFile(fileInputs()[0]!, oversizedFile);
       assert.match(bodyText(), /Keep images under 2 MB/);
+      const describedBy = buttonByText('Choose reference image').getAttribute('aria-describedby');
+      assert.ok(describedBy);
+      const referenceError = document.getElementById(describedBy);
+      assert.ok(referenceError);
+      assert.equal(referenceError.getAttribute('role'), 'alert');
+      assert.equal(referenceError.textContent, 'Keep images under 2 MB.');
       assert.equal(document.querySelector('img[alt="Reference image preview"]'), null);
       assert.equal(createdUrls.length, 0);
 

@@ -3,6 +3,7 @@ import { writeToBrowserClipboard } from '../lib/clipboard';
 import {
   CopyFeedback,
   getCopyAnnouncement,
+  getCopyButtonLabel,
   getCopyButtonText,
 } from '../lib/copy-feedback';
 
@@ -56,6 +57,7 @@ export function CopyButton({
           : 'border-accent/40 bg-accent/10 text-accent hover:border-accent hover:bg-accent hover:text-accent-ink';
   const sizeClasses =
     size === 'compact' ? 'px-2.5 py-1 text-[10px]' : 'px-3.5 py-2 text-xs';
+  const buttonLabel = getCopyButtonLabel(label, status);
   const announcement = getCopyAnnouncement(label, status);
 
   return (
@@ -65,14 +67,14 @@ export function CopyButton({
         onClick={() => {
           void feedback.copy(text);
         }}
-        aria-label={label}
+        aria-label={buttonLabel}
         aria-busy={isBusy}
-        aria-disabled={isBusy}
+        disabled={isBusy}
         className={`shrink-0 whitespace-nowrap rounded-full border font-medium transition-colors motion-reduce:transition-none ${sizeClasses} ${statusClasses} ${
           isBusy ? 'cursor-wait opacity-70' : ''
         } ${className}`}
       >
-        {getCopyButtonText(status)}
+        <span aria-hidden="true">{getCopyButtonText(status)}</span>
       </button>
       {status === 'error' && (
         <span className="text-[10px] leading-tight text-danger/80" aria-hidden="true">

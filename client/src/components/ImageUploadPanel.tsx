@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 import { formatBytes } from '../lib/images';
 import type { ImageSlot, SelectedImage } from '../types';
 
@@ -22,12 +22,15 @@ export function ImageUploadPanel({
   onRemove,
 }: ImageUploadPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const headingId = useId();
+  const errorId = useId();
   const isReference = slot === 'reference';
 
   const openPicker = () => inputRef.current?.click();
 
   return (
     <section
+      aria-labelledby={headingId}
       className={`flex min-w-0 flex-col rounded-[1.75rem] border p-3 sm:p-4 ${
         isReference ? 'border-accent/40 bg-accent-wash' : 'border-line bg-surface-raised'
       }`}
@@ -41,9 +44,12 @@ export function ImageUploadPanel({
           <p className={`text-xs font-medium ${isReference ? 'text-accent' : 'text-muted'}`}>
             {isReference ? 'Primary reference' : 'Optional target'}
           </p>
-          <h2 className="mt-1 font-display text-2xl font-semibold tracking-[-0.03em] text-ink">
+          <h3
+            id={headingId}
+            className="mt-1 font-display text-2xl font-semibold tracking-[-0.03em] text-ink"
+          >
             {title}
-          </h2>
+          </h3>
           <p className="mt-1 text-xs leading-relaxed text-muted">{hint}</p>
         </div>
       </div>
@@ -52,6 +58,8 @@ export function ImageUploadPanel({
         ref={inputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp"
+        aria-hidden="true"
+        tabIndex={-1}
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0];
@@ -78,6 +86,7 @@ export function ImageUploadPanel({
                 type="button"
                 onClick={openPicker}
                 aria-label={`Replace ${title}`}
+                aria-describedby={error ? errorId : undefined}
                 className="rounded-full border border-white/10 bg-surface px-3 py-1.5 text-[11px] font-medium text-ink transition-colors hover:border-accent/50 hover:text-accent motion-reduce:transition-none"
               >
                 Replace
@@ -97,6 +106,7 @@ export function ImageUploadPanel({
         <button
           type="button"
           onClick={openPicker}
+          aria-describedby={error ? errorId : undefined}
           className={`group flex aspect-[4/3] w-full flex-col items-center justify-center gap-4 rounded-[1.25rem] border border-dashed px-5 text-center transition-colors motion-reduce:transition-none ${
             isReference
               ? 'border-accent/30 bg-accent/5 hover:border-accent/60 hover:bg-accent/10'
@@ -126,6 +136,7 @@ export function ImageUploadPanel({
 
       {error && (
         <p
+          id={errorId}
           className="mt-3 rounded-2xl border border-danger/30 bg-danger/10 px-4 py-3 text-xs leading-relaxed text-danger"
           role="alert"
         >
