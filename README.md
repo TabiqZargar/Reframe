@@ -517,33 +517,46 @@ Express `trust proxy` is disabled by default. If a reverse proxy is used, set `T
 
 ## Testing
 
-Run the complete test suite:
-
-```bash
-npm test
-```
-
-Run type checks:
+Run these commands from the repository root (all verified against the root `package.json` scripts):
 
 ```bash
 npm run typecheck
-```
-
-Verify production builds:
-
-```bash
+npm test
 npm run build
-```
-
-Run the production smoke test against built artifacts:
-
-```bash
 npm run smoke:production
 ```
 
-The test suite covers shared schemas and prompt generation, backend validation and diagnostics, image validation and sanitization, analysis admission control, request-size and timeout handling, graceful shutdown, proxy trust, client presentation logic, prompt navigation helpers, and clipboard/copy-feedback utilities.
+- `npm run typecheck` typechecks `server`, `client`, and `shared`.
+- `npm test` builds `shared`, then runs `shared`, `server`, and `client` tests (`node --import tsx --test` in each workspace).
+- `npm run build` builds `shared`, `server`, and `client`.
+- `npm run smoke:production` builds the app and runs `scripts/production-smoke.mjs` against the built production server.
 
-Component-level browser behavior, broader browser/E2E testing, and screen-reader verification remain outstanding.
+### Current test coverage
+
+The suite currently contains **178 tests** (23 shared, 101 server, 54 client):
+
+- **Shared (23):** style-profile/analysis-response schema validation, prompt generation, and package-export contracts.
+- **Server (101):** Gemini request/response handling and diagnostics, image validation/sanitization, analysis cancellation and concurrency/admission control, proxy trust, readiness/health/static-serving behavior, request hardening (body limits/timeouts), and graceful shutdown.
+- **Client (54):** analysis state, API client mapping/errors, clipboard and copy-feedback behavior, image-change validation, prompt-workspace navigation, results/palette rendering helpers, and App-level journey tests.
+
+The App-level journey tests (`client/src/lib/app-journey.test.ts`) render the React app with **LinkeDOM** and mocked `fetch`/clipboard/file inputs. They cover key user journeys (upload/validation, target select/remove, analysis loading/result/error/retry, prompt switching/copy, and cancellation/late-response protection) but they are **not real-browser E2E tests**.
+
+### Browser automation status
+
+No real-browser E2E suite is configured (no Playwright/Puppeteer browser test setup or browser E2E script). Real-browser, cross-browser/device, and screen-reader verification remain outstanding.
+
+### GitHub Actions verification
+
+`.github/workflows/ci.yml` (`CI`) runs on pushes to `master`, pull requests targeting `master`, `workflow_dispatch`, and `workflow_call`. The `verify` job runs on `ubuntu-latest` with Node from `.nvmrc` (npm cache enabled) and executes:
+
+1. `npm ci`
+2. `npm audit --audit-level=high`
+3. `npm run typecheck`
+4. `npm test`
+5. `npm run build`
+6. `npm run smoke:production`
+
+`.github/workflows/release-check.yml` (`Release readiness`) runs the same verification on `v*` tag pushes or manual dispatch by reusing `ci.yml`.
 
 ## Current limitations
 
