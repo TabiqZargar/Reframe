@@ -1,14 +1,10 @@
-import {
-  AnalysisResponseSchema,
-  type AnalysisSuccessResponse,
-  type StylePrompts,
-} from '@reframe/shared';
+import type { AnalysisSuccessResponse } from '@reframe/shared';
 
-export { PROMPT_KEYS } from '@reframe/shared';
+export const PROMPT_KEYS = ['styleRecreation', 'imageEditing', 'universal'] as const;
 
 export const ANALYZE_STYLE_PATH = '/api/analyze-style';
 
-export type PromptKey = keyof StylePrompts;
+export type PromptKey = (typeof PROMPT_KEYS)[number];
 
 export type AnalysisResult = Omit<AnalysisSuccessResponse, 'ok'>;
 
@@ -96,6 +92,7 @@ export async function analyzeStyleImage(
     throw new AnalyzeStyleApiError('invalid_response', INVALID_RESPONSE_MESSAGE);
   }
 
+  const { AnalysisResponseSchema } = await import('@reframe/shared');
   const parsed = AnalysisResponseSchema.safeParse(payload);
   if (!parsed.success) {
     throw new AnalyzeStyleApiError('invalid_response', INVALID_RESPONSE_MESSAGE);

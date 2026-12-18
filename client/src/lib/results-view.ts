@@ -1,13 +1,14 @@
-import {
-  PROMPT_KEYS,
-  UNKNOWN,
-  type Confidence,
-  type Observation,
-  type ObservationKind,
-  type StyleProfile,
-  type StylePrompts,
+import type {
+  Confidence,
+  Observation,
+  ObservationKind,
+  StyleProfile,
+  StylePrompts,
 } from '@reframe/shared';
 import type { PromptKey } from './api';
+
+const UNKNOWN = 'unknown';
+const PROMPT_KEYS = ['styleRecreation', 'imageEditing', 'universal'] as const;
 
 export const NOT_DETECTED = 'Not detected';
 export const EMPTY_PALETTE_MESSAGE = 'No dominant colors detected.';
