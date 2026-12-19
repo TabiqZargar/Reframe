@@ -155,3 +155,225 @@ test('maps network failures to a sanitized message', async () => {
     },
   );
 });
+
+test('maps timeout failures to a clear timeout message', async () => {
+  const fetchImpl: typeof fetch = async (_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(init.signal?.reason ?? new DOMException('Timed out', 'TimeoutError'));
+      });
+    });
+
+  await assert.rejects(
+    analyzeStyleImage(image, { fetchImpl, timeoutMs: 5 }),
+    (error: unknown) => {
+      assert.ok(error instanceof AnalyzeStyleApiError);
+      assert.equal(error.code, 'analysis_timeout');
+      assert.equal(error.message, 'Analysis took too long. Try again.');
+      return true;
+    },
+  );
+});
+
+test('preserves user cancellation when a caller signal aborts before timeout', async () => {
+  const controller = new AbortController();
+  const fetchImpl: typeof fetch = async (_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+      });
+    });
+
+  const pending = analyzeStyleImage(image, {
+    fetchImpl,
+    signal: controller.signal,
+    timeoutMs: 50,
+  });
+  controller.abort();
+
+  await assert.rejects(pending, (error: unknown) => {
+    assert.ok(error instanceof DOMException);
+    assert.equal(error.name, 'AbortError');
+    return true;
+  });
+});
+
+test('maps non-JSON server errors to status-aware messages', async () => {
+  const cases = [
+    { status: 408, message: 'Analysis took too long. Try again.' },
+    { status: 413, message: 'That image was too large for the analysis service. Use a smaller image under 2 MB.' },
+    { status: 429, message: 'Analysis is busy right now. Try again shortly.' },
+    { status: 503, message: 'Analysis is temporarily unavailable. Try again.' },
+    { status: 500, message: 'Analysis is temporarily unavailable. Try again.' },
+  ] as const;
+
+  for (const entry of cases) {
+    const fetchImpl: typeof fetch = async () =>
+      new Response('<html>gateway error</html>', {
+        status: entry.status,
+        headers: { 'content-type': 'text/html' },
+      });
+
+    await assert.rejects(
+      analyzeStyleImage(image, { fetchImpl }),
+      (error: unknown) => {
+        assert.ok(error instanceof AnalyzeStyleApiError);
+        assert.equal(error.code, `http_${entry.status}`);
+        assert.equal(error.message, entry.message);
+        return true;
+      },
+    );
+  }
+});
+
+test('maps invalid JSON success responses with server errors to status-aware messages', async () => {
+  const fetchImpl: typeof fetch = async () =>
+    new Response(JSON.stringify({ ok: true, model: 'x' }), {
+      status: 502,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  await assert.rejects(
+    analyzeStyleImage(image, { fetchImpl }),
+    (error: unknown) => {
+      assert.ok(error instanceof AnalyzeStyleApiError);
+      assert.equal(error.code, 'http_502');
+      assert.equal(error.message, 'Analysis is temporarily unavailable. Try again.');
+      return true;
+    },
+  );
+});
+
+test('does not turn an aborted response body read into a generic invalid response', async () => {
+  const controller = new AbortController();
+  const fetchImpl: typeof fetch = async () =>
+    new Response(
+      new ReadableStream({
+        start(streamController) {
+          streamController.error(new DOMException('Aborted', 'AbortError'));
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+
+  controller.abort();
+  await assert.rejects(
+    analyzeStyleImage(image, { fetchImpl, signal: controller.signal }),
+    (error: unknown) => {
+      assert.ok(error instanceof DOMException);
+      assert.equal(error.name, 'AbortError');
+      return true;
+    },
+  );
+});
+
+test('maps timeout failures to a clear timeout message', async () => {
+  const fetchImpl: typeof fetch = async (_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(init.signal?.reason ?? new DOMException('Timed out', 'TimeoutError'));
+      });
+    });
+
+  await assert.rejects(
+    analyzeStyleImage(image, { fetchImpl, timeoutMs: 5 }),
+    (error: unknown) => {
+      assert.ok(error instanceof AnalyzeStyleApiError);
+      assert.equal(error.code, 'analysis_timeout');
+      assert.equal(error.message, 'Analysis took too long. Try again.');
+      return true;
+    },
+  );
+});
+
+test('preserves user cancellation when a caller signal aborts before timeout', async () => {
+  const controller = new AbortController();
+  const fetchImpl: typeof fetch = async (_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+      });
+    });
+
+  const pending = analyzeStyleImage(image, {
+    fetchImpl,
+    signal: controller.signal,
+    timeoutMs: 50,
+  });
+  controller.abort();
+
+  await assert.rejects(pending, (error: unknown) => {
+    assert.ok(error instanceof DOMException);
+    assert.equal(error.name, 'AbortError');
+    return true;
+  });
+});
+
+test('maps non-JSON server errors to status-aware messages', async () => {
+  const cases = [
+    { status: 408, message: 'Analysis took too long. Try again.' },
+    { status: 413, message: 'That image was too large for the analysis service. Use a smaller image under 2 MB.' },
+    { status: 429, message: 'Analysis is busy right now. Try again shortly.' },
+    { status: 503, message: 'Analysis is temporarily unavailable. Try again.' },
+    { status: 500, message: 'Analysis is temporarily unavailable. Try again.' },
+  ] as const;
+
+  for (const entry of cases) {
+    const fetchImpl: typeof fetch = async () =>
+      new Response('<html>gateway error</html>', {
+        status: entry.status,
+        headers: { 'content-type': 'text/html' },
+      });
+
+    await assert.rejects(
+      analyzeStyleImage(image, { fetchImpl }),
+      (error: unknown) => {
+        assert.ok(error instanceof AnalyzeStyleApiError);
+        assert.equal(error.code, `http_${entry.status}`);
+        assert.equal(error.message, entry.message);
+        return true;
+      },
+    );
+  }
+});
+
+test('maps invalid JSON success responses with server errors to status-aware messages', async () => {
+  const fetchImpl: typeof fetch = async () =>
+    new Response(JSON.stringify({ ok: true, model: 'x' }), {
+      status: 502,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  await assert.rejects(
+    analyzeStyleImage(image, { fetchImpl }),
+    (error: unknown) => {
+      assert.ok(error instanceof AnalyzeStyleApiError);
+      assert.equal(error.code, 'http_502');
+      assert.equal(error.message, 'Analysis is temporarily unavailable. Try again.');
+      return true;
+    },
+  );
+});
+
+test('does not turn an aborted response body read into a generic invalid response', async () => {
+  const controller = new AbortController();
+  const fetchImpl: typeof fetch = async () =>
+    new Response(
+      new ReadableStream({
+        start(streamController) {
+          streamController.error(new DOMException('Aborted', 'AbortError'));
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+
+  controller.abort();
+  await assert.rejects(
+    analyzeStyleImage(image, { fetchImpl, signal: controller.signal }),
+    (error: unknown) => {
+      assert.ok(error instanceof DOMException);
+      assert.equal(error.name, 'AbortError');
+      return true;
+    },
+  );
+});

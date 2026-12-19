@@ -433,6 +433,82 @@ test('App user journeys', async (t) => {
     }
   });
 
+  await t.test('shows a clear message for disconnected requests and allows retry', async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new TypeError('Failed to fetch');
+      }
+      return new Response(JSON.stringify(validPayload), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    const app = await mountApp(fetchImpl);
+
+    try {
+      await selectFile(fileInputs()[0]!, validFile);
+      await act(async () => {
+        buttonByText('Analyze style').click();
+      });
+
+      await waitFor(() =>
+        assert.match(bodyText(), /Could not reach the analysis service\. Check your connection and try again\./),
+      );
+      assert.match(bodyText(), /Analysis failed\. Your reference is still selected\./);
+      assert.equal(buttonByText('Analyze again').disabled, false);
+
+      await act(async () => {
+        buttonByText('Analyze again').click();
+      });
+
+      await waitFor(() => assert.match(bodyText(), /Dominant colors/));
+      assert.equal(calls, 2);
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  await t.test('shows a clear message for non-JSON server failures and allows retry', async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response('<html>bad gateway</html>', {
+          status: 503,
+          headers: { 'content-type': 'text/html' },
+        });
+      }
+      return new Response(JSON.stringify(validPayload), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    const app = await mountApp(fetchImpl);
+
+    try {
+      await selectFile(fileInputs()[0]!, validFile);
+      await act(async () => {
+        buttonByText('Analyze style').click();
+      });
+
+      await waitFor(() =>
+        assert.match(bodyText(), /Analysis is temporarily unavailable\. Try again\./),
+      );
+      assert.equal(buttonByText('Analyze again').disabled, false);
+
+      await act(async () => {
+        buttonByText('Analyze again').click();
+      });
+
+      await waitFor(() => assert.match(bodyText(), /Dominant colors/));
+      assert.equal(calls, 2);
+    } finally {
+      await app.unmount();
+    }
+  });
+
   await t.test('cancels in-flight analysis and ignores a late response', async () => {
     const captured: { signal: AbortSignal | null } = { signal: null };
     let resolveFetch: ((response: Response) => void) | null = null;

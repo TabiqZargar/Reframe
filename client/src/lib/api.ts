@@ -11,6 +11,7 @@ export type AnalysisResult = Omit<AnalysisSuccessResponse, 'ok'>;
 export interface AnalyzeStyleOptions {
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export class AnalyzeStyleApiError extends Error {
@@ -45,6 +46,12 @@ const ERROR_MESSAGES = new Map<string, string>([
 
 const NETWORK_MESSAGE = 'Could not reach the analysis service. Check your connection and try again.';
 const INVALID_RESPONSE_MESSAGE = 'The analysis response was invalid. Try again.';
+const TIMEOUT_MESSAGE = 'Analysis took too long. Try again.';
+const REQUEST_TOO_LARGE_MESSAGE = 'That image was too large for the analysis service. Use a smaller image under 2 MB.';
+const RATE_LIMITED_MESSAGE = 'Analysis is busy right now. Try again shortly.';
+const UNAVAILABLE_MESSAGE = 'Analysis is temporarily unavailable. Try again.';
+
+export const DEFAULT_ANALYSIS_TIMEOUT_MS = 45_000;
 
 function messageForCode(code: unknown): string {
   if (typeof code !== 'string') {
@@ -52,6 +59,34 @@ function messageForCode(code: unknown): string {
   }
 
   return ERROR_MESSAGES.get(code) ?? 'Analysis could not complete. Try again.';
+}
+
+function messageForStatus(status: number): string | null {
+  if (status === 408) {
+    return TIMEOUT_MESSAGE;
+  }
+  if (status === 413) {
+    return REQUEST_TOO_LARGE_MESSAGE;
+  }
+  if (status === 429) {
+    return RATE_LIMITED_MESSAGE;
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return UNAVAILABLE_MESSAGE;
+  }
+  if (status >= 500) {
+    return UNAVAILABLE_MESSAGE;
+  }
+  return null;
+}
+
+function isTimeoutError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    error.name === 'TimeoutError'
+  );
 }
 
 export function isAbortError(error: unknown): boolean {
@@ -68,6 +103,15 @@ export async function analyzeStyleImage(
   options: AnalyzeStyleOptions = {},
 ): Promise<AnalysisResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_ANALYSIS_TIMEOUT_MS;
+  const timeoutSignal =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0
+      ? AbortSignal.timeout(timeoutMs)
+      : null;
+  const signal =
+    options.signal && timeoutSignal && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([options.signal, timeoutSignal])
+      : options.signal ?? timeoutSignal ?? undefined;
   let response: Response;
 
   try {
@@ -75,12 +119,15 @@ export async function analyzeStyleImage(
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ image }),
-      signal: options.signal,
+      signal,
       cache: 'no-store',
     });
   } catch (error) {
     if (isAbortError(error)) {
       throw error;
+    }
+    if (isTimeoutError(error)) {
+      throw new AnalyzeStyleApiError('analysis_timeout', TIMEOUT_MESSAGE);
     }
     throw new AnalyzeStyleApiError('network_error', NETWORK_MESSAGE);
   }
@@ -88,14 +135,28 @@ export async function analyzeStyleImage(
   let payload: unknown;
   try {
     payload = await response.json();
-  } catch {
-    throw new AnalyzeStyleApiError('invalid_response', INVALID_RESPONSE_MESSAGE);
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw error;
+    }
+    if (isTimeoutError(error)) {
+      throw new AnalyzeStyleApiError('analysis_timeout', TIMEOUT_MESSAGE);
+    }
+    const statusMessage = messageForStatus(response.status);
+    throw new AnalyzeStyleApiError(
+      statusMessage ? `http_${response.status}` : 'invalid_response',
+      statusMessage ?? INVALID_RESPONSE_MESSAGE,
+    );
   }
 
   const { AnalysisResponseSchema } = await import('@reframe/shared');
   const parsed = AnalysisResponseSchema.safeParse(payload);
   if (!parsed.success) {
-    throw new AnalyzeStyleApiError('invalid_response', INVALID_RESPONSE_MESSAGE);
+    const statusMessage = !response.ok ? messageForStatus(response.status) : null;
+    throw new AnalyzeStyleApiError(
+      statusMessage ? `http_${response.status}` : 'invalid_response',
+      statusMessage ?? INVALID_RESPONSE_MESSAGE,
+    );
   }
 
   if (!parsed.data.ok) {
@@ -103,7 +164,11 @@ export async function analyzeStyleImage(
   }
 
   if (!response.ok) {
-    throw new AnalyzeStyleApiError('invalid_response', INVALID_RESPONSE_MESSAGE);
+    const statusMessage = messageForStatus(response.status);
+    throw new AnalyzeStyleApiError(
+      statusMessage ? `http_${response.status}` : 'invalid_response',
+      statusMessage ?? INVALID_RESPONSE_MESSAGE,
+    );
   }
 
   return {
