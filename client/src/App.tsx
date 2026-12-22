@@ -220,6 +220,15 @@ export default function App() {
                 </div>
               </div>
 
+              <p
+                role="note"
+                className="mt-4 rounded-2xl border border-line bg-surface-sunken px-4 py-3 text-xs leading-6 text-muted sm:px-5"
+              >
+                <span className="font-medium text-ink">About your images:</span> Your reference
+                image is sent to the ReFrame server for AI analysis. Your target image stays
+                in your browser and is not uploaded.
+              </p>
+
               <div className="mt-5 flex flex-col gap-5 rounded-[1.5rem] border border-line bg-canvas p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
                 <div className="min-w-0">
                   <p className="font-display text-xl font-medium leading-7 text-ink">

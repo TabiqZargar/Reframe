@@ -355,6 +355,13 @@ test('App user journeys', async (t) => {
         'Target image',
       ]);
 
+      const privacyNote = document.querySelector('[role="note"]');
+      assert.ok(privacyNote, 'Expected a privacy note near the upload area');
+      assert.match(
+        privacyNote.textContent ?? '',
+        /Your reference image is sent to the ReFrame server for AI analysis\. Your target image stays in your browser and is not uploaded\./,
+      );
+
       await selectFile(fileInputs()[0]!, oversizedFile);
       assert.match(bodyText(), /Keep images under 2 MB/);
       const describedBy = buttonByText('Choose reference image').getAttribute('aria-describedby');
