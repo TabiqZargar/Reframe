@@ -8,9 +8,9 @@ import {
 } from './prompt-workspace.js';
 
 const prompts: PromptView[] = [
-  { key: 'styleRecreation', label: 'Style Recreation', text: 'Recreate the look.' },
-  { key: 'imageEditing', label: 'Image Editing', text: 'Edit the target.' },
-  { key: 'universal', label: 'Universal', text: 'Use only the look.' },
+  { key: 'styleRecreation', label: 'Style Recreation', description: 'Create a new image with this look.', text: 'Recreate the look.' },
+  { key: 'imageEditing', label: 'Image Editing', description: 'Apply this look to your target image.', text: 'Edit the target.' },
+  { key: 'universal', label: 'Universal', description: 'Use this style in any image tool.', text: 'Use only the look.' },
 ];
 
 test('prompt tabs move through variants in their existing order', () => {

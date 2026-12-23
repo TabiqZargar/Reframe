@@ -24,7 +24,7 @@ export function ColorPalette({ view }: ColorPaletteProps) {
         {!view.isEmpty && (
           <p className="rounded-full border border-line px-3 py-1 text-xs text-muted">
             {view.detectedCount > 0
-              ? `${view.detectedCount} detected ${
+              ? `${view.detectedCount} of ${view.colors.length} detected ${
                   view.detectedCount === 1 ? 'color' : 'colors'
                 }`
               : 'No detected colors'}

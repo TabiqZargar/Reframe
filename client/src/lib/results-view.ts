@@ -228,9 +228,16 @@ export const PROMPT_LABELS: Record<PromptKey, string> = {
   universal: 'Universal',
 };
 
+export const PROMPT_DESCRIPTIONS: Record<PromptKey, string> = {
+  styleRecreation: 'Create a new image with this look.',
+  imageEditing: 'Apply this look to your target image.',
+  universal: 'Use this style in any image tool.',
+};
+
 export interface PromptView {
   key: PromptKey;
   label: string;
+  description: string;
   text: string;
 }
 
@@ -238,6 +245,7 @@ export function buildPromptViews(prompts: StylePrompts): PromptView[] {
   return PROMPT_KEYS.map((key) => ({
     key,
     label: PROMPT_LABELS[key],
+    description: PROMPT_DESCRIPTIONS[key],
     text: prompts[key],
   }));
 }

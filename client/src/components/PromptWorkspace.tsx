@@ -51,7 +51,7 @@ export function PromptWorkspace({ prompts }: PromptWorkspaceProps) {
           </h3>
         </div>
         <p className="max-w-sm text-sm leading-6 text-muted sm:text-right">
-          Each prompt preserves the analyzed treatment.
+          Pick the prompt that matches what you want to do, then copy it.
         </p>
       </div>
 
@@ -114,15 +114,18 @@ export function PromptWorkspace({ prompts }: PromptWorkspaceProps) {
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-accent">{prompt.label}</p>
-                  <p className="mt-4 whitespace-pre-wrap break-words text-base leading-8 text-ink sm:text-lg sm:leading-9">
-                    {prompt.text}
-                  </p>
+                  <p className="mt-1 text-sm leading-6 text-muted">{prompt.description}</p>
                 </div>
                 <CopyButton
                   text={prompt.text}
                   label={getPromptCopyLabel(prompt)}
                   active={isSelected}
                 />
+              </div>
+              <div className="mt-5 max-h-[26rem] overflow-y-auto rounded-[1.25rem] border border-line bg-canvas/60 p-4 sm:p-5">
+                <p className="whitespace-pre-wrap break-words font-mono text-[13px] leading-7 text-ink/90 sm:text-sm">
+                  {prompt.text}
+                </p>
               </div>
             </div>
           </div>

@@ -295,7 +295,7 @@ test('empty observations expose an explicit empty state', () => {
   assert.equal(view.emptyMessage, EMPTY_OBSERVATIONS_MESSAGE);
 });
 
-test('prompt views preserve shared order, labels and exact text', () => {
+test('prompt views preserve shared order, labels, descriptions and exact text', () => {
   const views = buildPromptViews(prompts);
 
   assert.deepEqual(
@@ -305,6 +305,14 @@ test('prompt views preserve shared order, labels and exact text', () => {
   assert.deepEqual(
     views.map((view) => view.label),
     ['Style Recreation', 'Image Editing', 'Universal'],
+  );
+  assert.deepEqual(
+    views.map((view) => view.description),
+    [
+      'Create a new image with this look.',
+      'Apply this look to your target image.',
+      'Use this style in any image tool.',
+    ],
   );
   assert.equal(views[0].text, prompts.styleRecreation);
   assert.equal(views[1].text, prompts.imageEditing);
