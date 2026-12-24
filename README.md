@@ -2,6 +2,7 @@
 
 **Turn visual aesthetics into reusable AI prompts.**
 
+
 ReFrame is a web application that analyzes the visual style of a reference image and turns it into a structured style profile with three reusable AI prompts.
 
 Built with React, TypeScript, Node.js, Express, Zod, and Google Gemini.
