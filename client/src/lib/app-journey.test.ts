@@ -363,19 +363,22 @@ test('App user journeys', async (t) => {
       );
 
       await selectFile(fileInputs()[0]!, oversizedFile);
-      assert.match(bodyText(), /Keep images under 2 MB/);
+      assert.match(bodyText(), /This image is 2\.0 MB\. Choose one under 2 MB\./);
       const describedBy = buttonByText('Choose reference image').getAttribute('aria-describedby');
       assert.ok(describedBy);
       const referenceError = document.getElementById(describedBy);
       assert.ok(referenceError);
       assert.equal(referenceError.getAttribute('role'), 'alert');
-      assert.equal(referenceError.textContent, 'Keep images under 2 MB.');
+      assert.equal(referenceError.textContent, 'This image is 2.0 MB. Choose one under 2 MB.');
       assert.equal(document.querySelector('img[alt="Reference image preview"]'), null);
       assert.equal(createdUrls.length, 0);
 
       await selectFile(fileInputs()[0]!, unsupportedFile);
-      assert.match(bodyText(), /Use a JPG, PNG, or WEBP image/);
+      assert.match(bodyText(), /This file type is not supported\. Choose a JPG, PNG, or WEBP image\./);
       assert.equal(createdUrls.length, 0);
+
+      assert.match(bodyText(), /Used for analysis\. JPG, PNG, or WEBP, up to 2 MB\./);
+      assert.match(bodyText(), /Stays in your browser\. JPG, PNG, or WEBP, up to 2 MB\./);
 
       await selectFile(fileInputs()[0]!, validFile);
       await selectFile(fileInputs()[1]!, targetFile);

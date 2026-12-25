@@ -4,15 +4,15 @@ const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export function validateImageFile(file: File): string | null {
   if (!ALLOWED_TYPES.has(file.type)) {
-    return 'Use a JPG, PNG, or WEBP image.';
+    return 'This file type is not supported. Choose a JPG, PNG, or WEBP image.';
   }
 
   if (file.size === 0) {
-    return 'That file is empty.';
+    return 'This file is empty. Choose a different image.';
   }
 
   if (file.size > MAX_IMAGE_BYTES) {
-    return 'Keep images under 2 MB.';
+    return `This image is ${formatBytes(file.size)}. Choose one under 2 MB.`;
   }
 
   return null;

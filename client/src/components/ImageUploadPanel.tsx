@@ -134,6 +134,10 @@ export function ImageUploadPanel({
         </button>
       )}
 
+      <p className="mt-3 px-1 text-[11px] leading-5 text-muted">
+        {isReference ? 'Used for analysis. ' : 'Stays in your browser. '}JPG, PNG, or WEBP, up to 2 MB.
+      </p>
+
       {error && (
         <p
           id={errorId}

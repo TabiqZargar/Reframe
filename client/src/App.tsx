@@ -191,7 +191,7 @@ export default function App() {
                   Reference drives the analysis. Target is kept for a later editing phase.
                 </p>
               </div>
-              <p className="text-xs text-muted">JPG, PNG or WEBP</p>
+              <p className="text-xs text-muted">JPG, PNG or WEBP · max 2 MB</p>
             </div>
 
             <div className="p-3 sm:p-5 lg:p-6">
