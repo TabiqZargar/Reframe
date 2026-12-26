@@ -12,7 +12,7 @@ import {
   initialAnalysisState,
 } from './lib/analysis-state';
 import { evaluateImageChange } from './lib/image-change';
-import { readImageAsDataUrl, validateImageFile } from './lib/images';
+import { readImageAsDataUrl, validateReferenceImageFile } from './lib/images';
 import type { ImageSlot, SelectedImage } from './types';
 
 type Assets = Record<ImageSlot, SelectedImage | null>;
@@ -61,12 +61,20 @@ export default function App() {
     dispatch({ type: 'clear' });
   };
 
-  const handleSelect = (slot: ImageSlot, file: File) => {
+  const handleSelect = async (slot: ImageSlot, file: File) => {
     const decision = evaluateImageChange({ type: 'select', file });
 
     if (decision.kind === 'rejected') {
       setErrors((current) => ({ ...current, [slot]: decision.error }));
       return;
+    }
+
+    if (slot === 'reference') {
+      const dimensionError = await validateReferenceImageFile(file);
+      if (dimensionError) {
+        setErrors((current) => ({ ...current, reference: dimensionError }));
+        return;
+      }
     }
 
     setErrors((current) => ({ ...current, [slot]: null }));
@@ -104,8 +112,9 @@ export default function App() {
       return;
     }
 
-    const validationMessage = validateImageFile(image.file);
+    const validationMessage = await validateReferenceImageFile(image.file);
     if (validationMessage) {
+      setErrors((current) => ({ ...current, reference: validationMessage }));
       dispatch({ type: 'error', message: validationMessage });
       return;
     }

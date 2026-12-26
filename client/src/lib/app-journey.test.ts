@@ -63,6 +63,10 @@ let validFile: File;
 let targetFile: File;
 let oversizedFile: File;
 let unsupportedFile: File;
+let tooWideFile: File;
+let tooTallFile: File;
+let tooManyPixelsFile: File;
+let undecodableFile: File;
 
 let dom: ReturnType<typeof parseHTML>;
 let App: (typeof import('../App.js'))['default'];
@@ -94,6 +98,23 @@ class TestFileReader {
     } catch {
       this.onerror?.();
     }
+  }
+}
+
+const originalCreateImageBitmap = (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+
+function dimensionsForTestFile(file: File): { width: number; height: number } {
+  switch (file.name) {
+    case 'too-wide.png':
+      return { width: 8193, height: 100 };
+    case 'too-tall.png':
+      return { width: 100, height: 8193 };
+    case 'too-many-pixels.png':
+      return { width: 5001, height: 4000 };
+    case 'broken.png':
+      throw new Error('decode failed');
+    default:
+      return { width: 1024, height: 768 };
   }
 }
 
@@ -147,6 +168,19 @@ before(async () => {
     value: TestFileReader,
   });
 
+  Object.defineProperty(globalThis, 'createImageBitmap', {
+    configurable: true,
+    writable: true,
+    value: async (file: File) => {
+      const { width, height } = dimensionsForTestFile(file);
+      return {
+        width,
+        height,
+        close() {},
+      };
+    },
+  });
+
   validFile = new File([new Uint8Array([1, 2, 3])], 'reference.png', {
     type: 'image/png',
   });
@@ -157,6 +191,18 @@ before(async () => {
     type: 'image/png',
   });
   unsupportedFile = new File(['not an image'], 'notes.txt', { type: 'text/plain' });
+  tooWideFile = new File([new Uint8Array([7, 8, 9])], 'too-wide.png', {
+    type: 'image/png',
+  });
+  tooTallFile = new File([new Uint8Array([10, 11, 12])], 'too-tall.png', {
+    type: 'image/png',
+  });
+  tooManyPixelsFile = new File([new Uint8Array([13, 14, 15])], 'too-many-pixels.png', {
+    type: 'image/png',
+  });
+  undecodableFile = new File([new Uint8Array([16, 17, 18])], 'broken.png', {
+    type: 'image/png',
+  });
 
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean })
     .IS_REACT_ACT_ENVIRONMENT = true;
@@ -179,6 +225,15 @@ before(async () => {
 after(() => {
   URL.createObjectURL = originalCreateObjectURL;
   URL.revokeObjectURL = originalRevokeObjectURL;
+  if (originalCreateImageBitmap === undefined) {
+    delete (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+  } else {
+    Object.defineProperty(globalThis, 'createImageBitmap', {
+      configurable: true,
+      writable: true,
+      value: originalCreateImageBitmap,
+    });
+  }
 });
 
 function bodyText(): string {
@@ -210,7 +265,11 @@ async function selectFile(input: HTMLInputElement, file: File) {
   });
   await act(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
   });
+  await flush();
 }
 
 async function flush() {
@@ -400,6 +459,50 @@ test('App user journeys', async (t) => {
       assert.deepEqual(revokedUrls, [createdUrls[1], createdUrls[0]]);
       assert.match(bodyText(), /Choose a reference image to begin/);
       assert.equal(buttonByText('Analyze style').disabled, true);
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  await t.test('rejects oversized reference dimensions before analysis and handles decode failures', async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return jsonResponse(validPayload);
+    }) as typeof fetch;
+    const app = await mountApp(fetchImpl);
+
+    try {
+      await selectFile(fileInputs()[0]!, tooWideFile);
+      assert.match(bodyText(), /This image is 8193 × 100 pixels\. Each side must be 8192 pixels or less\./);
+      assert.equal(document.querySelector('img[alt="Reference image preview"]'), null);
+      assert.equal(buttonByText('Analyze style').disabled, true);
+      assert.equal(calls, 0);
+
+      await selectFile(fileInputs()[0]!, tooTallFile);
+      assert.match(bodyText(), /This image is 100 × 8193 pixels\. Each side must be 8192 pixels or less\./);
+      assert.equal(document.querySelector('img[alt="Reference image preview"]'), null);
+      assert.equal(calls, 0);
+
+      await selectFile(fileInputs()[0]!, tooManyPixelsFile);
+      assert.match(bodyText(), /This image is 5001 × 4000 pixels \(20\.0 MP\)\. Choose one that is 20\.0 MP or smaller\./);
+      assert.equal(document.querySelector('img[alt="Reference image preview"]'), null);
+      assert.equal(calls, 0);
+
+      await selectFile(fileInputs()[0]!, undecodableFile);
+      assert.match(bodyText(), /Could not read this image\. Choose a different JPG, PNG, or WEBP file\./);
+      assert.equal(document.querySelector('img[alt="Reference image preview"]'), null);
+      assert.equal(buttonByText('Analyze style').disabled, true);
+      assert.equal(calls, 0);
+
+      // A valid reference still works after rejected attempts.
+      await selectFile(fileInputs()[0]!, validFile);
+      assert.ok(document.querySelector('img[alt="Reference image preview"]'));
+      await act(async () => {
+        buttonByText('Analyze style').click();
+      });
+      await waitFor(() => assert.match(bodyText(), /Dominant colors/));
+      assert.equal(calls, 1);
     } finally {
       await app.unmount();
     }
