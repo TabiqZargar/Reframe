@@ -67,6 +67,8 @@ let tooWideFile: File;
 let tooTallFile: File;
 let tooManyPixelsFile: File;
 let undecodableFile: File;
+let slowFileA: File;
+let slowFileB: File;
 
 let dom: ReturnType<typeof parseHTML>;
 let App: (typeof import('../App.js'))['default'];
@@ -102,6 +104,8 @@ class TestFileReader {
 }
 
 const originalCreateImageBitmap = (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+const pendingImageDimensions = new Map<string, (value: { width: number; height: number }) => void>();
+const deferredImageNames = new Set<string>();
 
 function dimensionsForTestFile(file: File): { width: number; height: number } {
   switch (file.name) {
@@ -172,10 +176,17 @@ before(async () => {
     configurable: true,
     writable: true,
     value: async (file: File) => {
-      const { width, height } = dimensionsForTestFile(file);
+      let dims: { width: number; height: number };
+      if (deferredImageNames.has(file.name)) {
+        dims = await new Promise<{ width: number; height: number }>((resolve) => {
+          pendingImageDimensions.set(file.name, resolve);
+        });
+      } else {
+        dims = dimensionsForTestFile(file);
+      }
       return {
-        width,
-        height,
+        width: dims.width,
+        height: dims.height,
         close() {},
       };
     },
@@ -201,6 +212,12 @@ before(async () => {
     type: 'image/png',
   });
   undecodableFile = new File([new Uint8Array([16, 17, 18])], 'broken.png', {
+    type: 'image/png',
+  });
+  slowFileA = new File([new Uint8Array([19, 20, 21])], 'slow-a.png', {
+    type: 'image/png',
+  });
+  slowFileB = new File([new Uint8Array([22, 23, 24])], 'slow-b.png', {
     type: 'image/png',
   });
 
@@ -266,6 +283,31 @@ async function selectFile(input: HTMLInputElement, file: File) {
   await act(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
     await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await flush();
+}
+
+function startSelectFile(input: HTMLInputElement, file: File) {
+  Object.defineProperty(input, 'files', {
+    configurable: true,
+    value: [file],
+  });
+  deferredImageNames.add(file.name);
+  return act(async () => {
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await Promise.resolve();
+  });
+}
+
+async function resolvePendingImageDimensions(name: string, dimensions: { width: number; height: number }) {
+  const resolve = pendingImageDimensions.get(name);
+  assert.ok(resolve, `Expected pending image dimensions for ${name}`);
+  pendingImageDimensions.delete(name);
+  deferredImageNames.delete(name);
+  await act(async () => {
+    resolve(dimensions);
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -668,6 +710,128 @@ test('App user journeys', async (t) => {
       assert.doesNotMatch(bodyText(), /Dominant colors/);
       assert.doesNotMatch(bodyText(), /Style Recreation/);
       assert.match(bodyText(), /Start with a reference image/);
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  await t.test('latest reference selection wins over slower earlier validation', async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return jsonResponse(validPayload);
+    }) as typeof fetch;
+    const app = await mountApp(fetchImpl);
+
+    try {
+      const input = fileInputs()[0]!;
+      await startSelectFile(input, slowFileA);
+      await startSelectFile(input, slowFileB);
+
+      await resolvePendingImageDimensions('slow-b.png', { width: 1200, height: 800 });
+      await waitFor(() =>
+        assert.ok(document.querySelector('img[alt="Reference image preview"]')),
+      );
+      assert.match(bodyText(), /slow-b\.png/);
+      assert.equal(buttonByText('Analyze style').disabled, false);
+
+      await resolvePendingImageDimensions('slow-a.png', { width: 8193, height: 100 });
+
+      assert.ok(document.querySelector('img[alt="Reference image preview"]'));
+      assert.match(bodyText(), /slow-b\.png/);
+      assert.doesNotMatch(bodyText(), /Each side must be 8192 pixels or less/);
+      assert.doesNotMatch(bodyText(), /slow-a\.png/);
+
+      await act(async () => {
+        buttonByText('Analyze style').click();
+      });
+      await waitFor(() => assert.match(bodyText(), /Dominant colors/));
+      assert.equal(calls, 1);
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  await t.test('clearing or replacing reference invalidates pending validation and stale failures', async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return jsonResponse(validPayload);
+    }) as typeof fetch;
+    const app = await mountApp(fetchImpl);
+
+    try {
+      const input = fileInputs()[0]!;
+
+      // Establish a selected reference, then start a slow replacement validation.
+      await selectFile(input, validFile);
+      await waitFor(() =>
+        assert.ok(document.querySelector('img[alt="Reference image preview"]')),
+      );
+
+      await startSelectFile(input, slowFileA);
+      assert.match(bodyText(), /Checking the reference image/);
+      assert.ok(document.querySelector('img[alt="Reference image preview"]'));
+
+      // Clear while replacement validation is pending.
+      await act(async () => {
+        buttonByLabel('Remove Reference image').click();
+      });
+      assert.match(bodyText(), /Choose a reference image to begin/);
+      assert.equal(document.querySelector('img[alt="Reference image preview"]'), null);
+
+      // Stale invalid result must not resurrect the cleared image or surface an error.
+      await resolvePendingImageDimensions('slow-a.png', { width: 8193, height: 100 });
+      assert.equal(document.querySelector('img[alt="Reference image preview"]'), null);
+      assert.match(bodyText(), /Choose a reference image to begin/);
+      assert.doesNotMatch(bodyText(), /Each side must be 8192 pixels or less/);
+      assert.equal(calls, 0);
+
+      // A later valid selection should still work.
+      await selectFile(input, validFile);
+      await act(async () => {
+        buttonByText('Analyze style').click();
+      });
+      await waitFor(() => assert.match(bodyText(), /Dominant colors/));
+      assert.equal(calls, 1);
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  await t.test('analyze is disabled during reference validation and stale validation cannot resurrect a cleared selection', async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return jsonResponse(validPayload);
+    }) as typeof fetch;
+    const app = await mountApp(fetchImpl);
+
+    try {
+      const input = fileInputs()[0]!;
+
+      // Select a valid reference first.
+      await selectFile(input, validFile);
+      await waitFor(() => assert.ok(document.querySelector('img[alt="Reference image preview"]')));
+
+      // Start a slow replacement; old image remains visible but Analyze is disabled while validating.
+      await startSelectFile(input, slowFileA);
+      assert.match(bodyText(), /Checking the reference image/);
+      assert.equal(buttonByText('Analyze style').disabled, true);
+      assert.ok(document.querySelector('img[alt="Reference image preview"]'));
+
+      // Clear while validation is pending.
+      await act(async () => {
+        buttonByLabel('Remove Reference image').click();
+      });
+      assert.match(bodyText(), /Choose a reference image to begin/);
+
+      // Resolve the stale validation as a valid image; it must not resurrect selection or start analysis.
+      await resolvePendingImageDimensions('slow-a.png', { width: 1000, height: 800 });
+      assert.equal(document.querySelector('img[alt="Reference image preview"]'), null);
+      assert.match(bodyText(), /Choose a reference image to begin/);
+      assert.equal(buttonByText('Analyze style').disabled, true);
+      assert.equal(calls, 0);
     } finally {
       await app.unmount();
     }

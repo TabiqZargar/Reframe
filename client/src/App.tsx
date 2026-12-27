@@ -29,6 +29,10 @@ export default function App() {
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const inFlightRef = useRef(false);
+  const referenceSelectionIdRef = useRef(0);
+  const referenceValidationPendingRef = useRef(0);
+  const referenceAssetRef = useRef<SelectedImage | null>(null);
+  const [isReferenceValidating, setIsReferenceValidating] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -36,6 +40,10 @@ export default function App() {
       abortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    referenceAssetRef.current = assets.reference;
+  }, [assets.reference]);
 
   useEffect(() => {
     return () => {
@@ -65,12 +73,31 @@ export default function App() {
     const decision = evaluateImageChange({ type: 'select', file });
 
     if (decision.kind === 'rejected') {
+      if (slot === 'reference') {
+        referenceSelectionIdRef.current += 1;
+        referenceValidationPendingRef.current = 0;
+        setIsReferenceValidating(false);
+      }
       setErrors((current) => ({ ...current, [slot]: decision.error }));
       return;
     }
 
     if (slot === 'reference') {
-      const dimensionError = await validateReferenceImageFile(file);
+      const selectionId = ++referenceSelectionIdRef.current;
+      referenceValidationPendingRef.current = selectionId;
+      setIsReferenceValidating(true);
+      let dimensionError: string | null = null;
+      try {
+        dimensionError = await validateReferenceImageFile(file);
+      } finally {
+        if (referenceValidationPendingRef.current === selectionId) {
+          referenceValidationPendingRef.current = 0;
+          setIsReferenceValidating(false);
+        }
+      }
+      if (selectionId !== referenceSelectionIdRef.current) {
+        return;
+      }
       if (dimensionError) {
         setErrors((current) => ({ ...current, reference: dimensionError }));
         return;
@@ -101,6 +128,11 @@ export default function App() {
       return;
     }
 
+    if (slot === 'reference') {
+      referenceSelectionIdRef.current += 1;
+      referenceValidationPendingRef.current = 0;
+      setIsReferenceValidating(false);
+    }
     setErrors((current) => ({ ...current, [slot]: null }));
     setAssets((current) => ({ ...current, [slot]: null }));
     clearAnalysis();
@@ -108,11 +140,14 @@ export default function App() {
 
   const handleAnalyze = async () => {
     const image = assets.reference;
-    if (!image || inFlightRef.current || !canStartAnalysis(analysis, true)) {
+    if (!image || inFlightRef.current || isReferenceValidating || !canStartAnalysis(analysis, true)) {
       return;
     }
 
     const validationMessage = await validateReferenceImageFile(image.file);
+    if (referenceValidationPendingRef.current !== 0 || referenceAssetRef.current !== image) {
+      return;
+    }
     if (validationMessage) {
       setErrors((current) => ({ ...current, reference: validationMessage }));
       dispatch({ type: 'error', message: validationMessage });
@@ -156,17 +191,20 @@ export default function App() {
     }
   };
 
-  const actionStatus = !assets.reference
-    ? 'Choose a reference image to begin.'
-    : analysis.status === 'analyzing'
-      ? 'Analyzing the reference image…'
-      : analysis.status === 'error'
-        ? 'Analysis failed. Your reference is still selected.'
-        : analysis.status === 'success'
-          ? 'Analysis ready.'
-          : 'Reference ready. Run the analysis when you are.';
+  const actionStatus = isReferenceValidating
+    ? 'Checking the reference image…'
+    : !assets.reference
+      ? 'Choose a reference image to begin.'
+      : analysis.status === 'analyzing'
+        ? 'Analyzing the reference image…'
+        : analysis.status === 'error'
+          ? 'Analysis failed. Your reference is still selected.'
+          : analysis.status === 'success'
+            ? 'Analysis ready.'
+            : 'Reference ready. Run the analysis when you are.';
 
   const isAnalyzing = analysis.status === 'analyzing';
+  const isAnalyzeDisabled = !assets.reference || isAnalyzing || isReferenceValidating;
 
   return (
     <div className="relative isolate min-h-dvh overflow-x-clip bg-canvas text-ink">
@@ -251,7 +289,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleAnalyze}
-                  disabled={!assets.reference || isAnalyzing}
+                  disabled={isAnalyzeDisabled}
                   aria-busy={isAnalyzing}
                   className="inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2.5 rounded-full bg-accent px-7 py-3.5 text-base font-semibold text-accent-ink transition-colors hover:bg-accent-soft disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-muted/60 motion-reduce:transition-none sm:w-auto"
                 >
