@@ -33,6 +33,7 @@ export default function App() {
   const referenceValidationPendingRef = useRef(0);
   const referenceAssetRef = useRef<SelectedImage | null>(null);
   const [isReferenceValidating, setIsReferenceValidating] = useState(false);
+  const [validationCompleteAnnouncement, setValidationCompleteAnnouncement] = useState('');
 
   useEffect(() => {
     return () => {
@@ -77,6 +78,7 @@ export default function App() {
         referenceSelectionIdRef.current += 1;
         referenceValidationPendingRef.current = 0;
         setIsReferenceValidating(false);
+        setValidationCompleteAnnouncement('');
       }
       setErrors((current) => ({ ...current, [slot]: decision.error }));
       return;
@@ -84,8 +86,10 @@ export default function App() {
 
     if (slot === 'reference') {
       const selectionId = ++referenceSelectionIdRef.current;
+      const hadReference = referenceAssetRef.current !== null;
       referenceValidationPendingRef.current = selectionId;
       setIsReferenceValidating(true);
+      setValidationCompleteAnnouncement('');
       let dimensionError: string | null = null;
       try {
         dimensionError = await validateReferenceImageFile(file);
@@ -101,6 +105,9 @@ export default function App() {
       if (dimensionError) {
         setErrors((current) => ({ ...current, reference: dimensionError }));
         return;
+      }
+      if (hadReference) {
+        setValidationCompleteAnnouncement('Reference image checked and ready.');
       }
     }
 
@@ -132,6 +139,7 @@ export default function App() {
       referenceSelectionIdRef.current += 1;
       referenceValidationPendingRef.current = 0;
       setIsReferenceValidating(false);
+      setValidationCompleteAnnouncement('');
     }
     setErrors((current) => ({ ...current, [slot]: null }));
     setAssets((current) => ({ ...current, [slot]: null }));
@@ -277,8 +285,18 @@ export default function App() {
               </p>
 
               <div className="mt-5 flex flex-col gap-5 rounded-[1.5rem] border border-line bg-canvas p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                <p
+                  className="sr-only"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                >
+                  {isReferenceValidating
+                    ? 'Checking the reference image…'
+                    : validationCompleteAnnouncement}
+                </p>
                 <div className="min-w-0">
-                  <p className="font-display text-xl font-medium leading-7 text-ink">
+                  <p id="analyze-action-status" className="font-display text-xl font-medium leading-7 text-ink">
                     {actionStatus}
                   </p>
                   <p className="mt-1.5 text-sm leading-6 text-muted">
@@ -291,6 +309,7 @@ export default function App() {
                   onClick={handleAnalyze}
                   disabled={isAnalyzeDisabled}
                   aria-busy={isAnalyzing}
+                  aria-describedby="analyze-action-status"
                   className="inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2.5 rounded-full bg-accent px-7 py-3.5 text-base font-semibold text-accent-ink transition-colors hover:bg-accent-soft disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-muted/60 motion-reduce:transition-none sm:w-auto"
                 >
                   {isAnalyzing && (

@@ -275,6 +275,14 @@ function fileInputs(): HTMLInputElement[] {
   return [...document.querySelectorAll<HTMLInputElement>('input[type="file"]')];
 }
 
+function referenceStatus(): HTMLElement {
+  const status = document.querySelector<HTMLElement>(
+    '[role="status"][aria-live="polite"][aria-atomic="true"]',
+  );
+  assert.ok(status, 'Expected a polite live region for reference validation status');
+  return status;
+}
+
 async function selectFile(input: HTMLInputElement, file: File) {
   Object.defineProperty(input, 'files', {
     configurable: true,
@@ -741,6 +749,7 @@ test('App user journeys', async (t) => {
       assert.match(bodyText(), /slow-b\.png/);
       assert.doesNotMatch(bodyText(), /Each side must be 8192 pixels or less/);
       assert.doesNotMatch(bodyText(), /slow-a\.png/);
+      assert.equal(referenceStatus().textContent, '');
 
       await act(async () => {
         buttonByText('Analyze style').click();
@@ -832,6 +841,67 @@ test('App user journeys', async (t) => {
       assert.match(bodyText(), /Choose a reference image to begin/);
       assert.equal(buttonByText('Analyze style').disabled, true);
       assert.equal(calls, 0);
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  await t.test('announces asynchronous reference validation without stealing focus', async () => {
+    const app = await mountApp();
+
+    try {
+      const input = fileInputs()[0]!;
+      const stableButton = buttonByText('Choose target image');
+      stableButton.focus();
+      assert.equal(referenceStatus().textContent, '');
+
+      await startSelectFile(input, slowFileA);
+      assert.equal(referenceStatus().textContent, 'Checking the reference image…');
+      assert.equal(buttonByText('Analyze style').disabled, true);
+      assert.equal(document.activeElement, stableButton);
+
+      await resolvePendingImageDimensions('slow-a.png', { width: 1000, height: 800 });
+      assert.equal(referenceStatus().textContent, '');
+      assert.equal(buttonByText('Analyze style').disabled, false);
+      assert.equal(document.activeElement, stableButton);
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  await t.test('announces replacement validation outcomes and associates errors with the reference control', async () => {
+    const app = await mountApp();
+
+    try {
+      const input = fileInputs()[0]!;
+      await selectFile(input, validFile);
+      await waitFor(() =>
+        assert.ok(document.querySelector('img[alt="Reference image preview"]')),
+      );
+      assert.equal(referenceStatus().textContent, '');
+
+      await startSelectFile(input, slowFileA);
+      assert.equal(referenceStatus().textContent, 'Checking the reference image…');
+      assert.equal(buttonByText('Analyze style').disabled, true);
+
+      await resolvePendingImageDimensions('slow-a.png', { width: 8193, height: 100 });
+      assert.equal(referenceStatus().textContent, '');
+      const replaceButton = buttonByLabel('Replace Reference image');
+      const describedBy = replaceButton.getAttribute('aria-describedby');
+      assert.ok(describedBy);
+      const error = document.getElementById(describedBy);
+      assert.ok(error);
+      assert.equal(error.getAttribute('role'), 'alert');
+      assert.match(error.textContent ?? '', /Each side must be 8192 pixels or less/);
+      assert.equal(buttonByText('Analyze style').disabled, false);
+
+      await startSelectFile(input, slowFileB);
+      assert.equal(referenceStatus().textContent, 'Checking the reference image…');
+
+      await resolvePendingImageDimensions('slow-b.png', { width: 1000, height: 800 });
+      assert.equal(referenceStatus().textContent, 'Reference image checked and ready.');
+      assert.equal(buttonByText('Analyze style').disabled, false);
+      assert.equal(buttonByLabel('Replace Reference image').getAttribute('aria-describedby'), null);
     } finally {
       await app.unmount();
     }
