@@ -1,6 +1,6 @@
 # ReFrame
 
-**Turn visual aesthetics into reusable AI prompts.**
+**Turn visual aesthetics into reusable AI prompts.** 
 
  
 ReFrame is a web application that analyzes the visual style of a reference image and turns it into a structured style profile with three reusable AI prompts.
